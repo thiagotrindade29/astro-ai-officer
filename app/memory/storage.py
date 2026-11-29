@@ -70,3 +70,26 @@ def get_task(task_id):
         row = cursor.fetchone()
 
         return dict(row) if row else None
+
+def update_task_status(task_id, status, updated_at):
+    allowed_statuses = {
+        "pending",
+        "in_progress",
+        "completed",
+        "failed",
+    }
+
+    if status not in allowed_statuses:
+        raise ValueError("Invalid task status")
+
+    with get_connection() as connection:
+        cursor = connection.execute("""
+            UPDATE tasks
+            SET status = ?,
+                updated_at = ?
+            WHERE id = ?
+        """, (status, updated_at, task_id))
+
+        connection.commit()
+
+        return cursor.rowcount > 0

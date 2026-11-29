@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException
 from app.core.orchestrator import (
     create_task_in_office,
     get_office_plan,
+    update_task_in_office,
 )
 
 from app.memory.storage import (
@@ -15,12 +16,14 @@ from app.memory.storage import (
 from app.models.schemas import (
     TaskRequest,
     AgentRunRequest,
+    TaskStatusUpdateRequest,
 )
 
 from app.agents.registry import (
     list_agents,
     get_agent,
 )
+
 
 from app.agents.runner import run_agent
 
@@ -86,6 +89,24 @@ def list_tasks_endpoint():
 @router.get("/tasks/{task_id}")
 def task_details(task_id: int):
     task = get_task(task_id)
+
+    if task is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Task not found",
+        )
+
+    return task
+
+@router.patch("/tasks/{task_id}/status")
+def update_task_status_endpoint(
+    task_id: int,
+    request: TaskStatusUpdateRequest,
+):
+    task = update_task_in_office(
+        task_id=task_id,
+        status=request.status,
+    )
 
     if task is None:
         raise HTTPException(
