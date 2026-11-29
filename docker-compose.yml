@@ -1,0 +1,22 @@
+
+services:
+  astro-office:
+    build: .
+    container_name: astro-ai-office
+    restart: unless-stopped
+
+    ports:
+      - "8000:8000"
+
+    volumes:
+      - ./app:/app/app
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ./workspace:/app/workspace
+
+    env_file:
+      - .env
+
+    environment:
+      - OFFICE_NAME=Astro AI Office
+      - OFFICE_ENV=development
