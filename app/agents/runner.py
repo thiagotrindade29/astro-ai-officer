@@ -1,8 +1,11 @@
+
 import os
 from pathlib import Path
+from datetime import datetime, timezone
 
 from app.agents.registry import get_agent
 from app.providers.factory import get_provider
+from app.memory.storage import create_execution, finish_execution
 
 
 INSTRUCTIONS_DIR = Path(__file__).parent / "instructions"
@@ -12,6 +15,10 @@ AGENT_INSTRUCTION_FILES = {
     "ui_ux_designer": "ui_ux_designer.md",
     "qa_engineer": "qa_engineer.md",
 }
+
+
+def get_timestamp():
+    return datetime.now(timezone.utc).isoformat()
 
 
 def run_agent(agent_id: str, task: str):
@@ -47,20 +54,49 @@ def run_agent(agent_id: str, task: str):
 
     provider = get_provider()
 
-    response = provider(
-        agent_name=agent["name"],
-        instructions=instructions,
-        task=task,
+    # Create execution history before running the agent
+    execution_id = create_execution(
+        task_id=None,
         agent_id=agent_id,
-        model=model
+        input_data=task,
+        started_at=get_timestamp()
     )
 
-    return {
-        "agent_id": agent_id,
-        "agent_name": agent["name"],
-        "provider": provider_name,
-        "model": model,
-        "mode": "simulation" if provider_name == "mock" else "live",
-        "status": "completed",
-        "response": response
-    }
+    try:
+        response = provider(
+            agent_name=agent["name"],
+            instructions=instructions,
+            task=task,
+            agent_id=agent_id,
+            model=model
+        )
+
+        finish_execution(
+            execution_id=execution_id,
+            status="completed",
+            output=str(response),
+            error=None,
+            finished_at=get_timestamp()
+        )
+
+        return {
+            "agent_id": agent_id,
+            "agent_name": agent["name"],
+            "provider": provider_name,
+            "model": model,
+            "mode": "simulation" if provider_name == "mock" else "live",
+            "status": "completed",
+            "response": response
+        }
+
+    except Exception as error:
+
+        finish_execution(
+            execution_id=execution_id,
+            status="failed",
+            output=None,
+            error=str(error),
+            finished_at=get_timestamp()
+        )
+
+        raise
