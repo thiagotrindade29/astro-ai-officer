@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0e14">
+  <title>Astro AI Office — Dashboard</title>
+  <link rel="stylesheet" href="/dashboard-ui/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Navegação principal">
+      <a class="brand" href="#overview" aria-label="Astro AI Office início">
+        <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span class="brand-copy"><strong>ASTRO</strong><small>AI OFFICE</small></span>
+      </a>
+
+      <div class="sidebar-label">WORKSPACE</div>
+      <nav class="nav-list">
+        <a class="nav-item active" href="#overview" aria-label="Overview"><span class="nav-icon">◫</span>Overview</a>
+        <a class="nav-item" href="#agents" aria-label="Agents"><span class="nav-icon">◉</span>Agents<span class="nav-count" id="nav-agent-count">—</span></a>
+        <a class="nav-item" href="#activity" aria-label="Activity"><span class="nav-icon">↗</span>Activity</a>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <div class="workspace-card">
+          <div class="workspace-icon">A</div>
+          <div><strong>Astro Office</strong><small>Operations workspace</small></div>
+          <span class="workspace-dots">•••</span>
+        </div>
+        <div class="connection-state"><span class="connection-dot" id="connection-dot"></span><span id="connection-label">Connecting to office</span></div>
+        <div class="sidebar-foot">ASTRO AI OFFICE <span>v0.1</span></div>
+      </div>
+    </aside>
+
+    <main class="main-content" id="overview">
+      <header class="topbar">
+        <div class="breadcrumb"><span>Workspace</span><b>/</b><strong>Overview</strong></div>
+        <div class="topbar-actions"><span class="updated-label" id="updated-label">Waiting for data</span><button class="refresh-button" id="refresh-button" type="button"><span class="refresh-icon">↻</span><span>Refresh</span></button></div>
+      </header>
+
+      <div class="page-wrap">
+        <section class="page-heading">
+          <div>
+            <div class="eyebrow"><span class="eyebrow-line"></span>OPERATIONS CENTER</div>
+            <h1>Office overview</h1>
+            <p class="heading-copy">A clear view of your tasks, agents, and execution activity.</p>
+          </div>
+          <div class="live-badge"><span></span>Office monitoring</div>
+        </section>
+        <div class="dashboard-error hidden" id="dashboard-error" role="alert"><span>Dashboard data could not be refreshed.</span><button id="retry-button" type="button">Retry</button></div>
+
+        <section class="kpi-grid" aria-label="Task and agent metrics" id="kpi-grid">
+          <article class="kpi-card"><div class="kpi-top"><span>Total tasks</span><span class="kpi-icon violet">▤</span></div><strong class="kpi-value" data-metric="tasks.total">—</strong><div class="kpi-foot">All registered tasks</div></article>
+          <article class="kpi-card"><div class="kpi-top"><span>In progress</span><span class="kpi-icon blue">◷</span></div><strong class="kpi-value" data-metric="tasks.in_progress">—</strong><div class="kpi-foot"><i class="status-dot blue-dot"></i>Active task workflow</div></article>
+          <article class="kpi-card"><div class="kpi-top"><span>Pending</span><span class="kpi-icon amber">◌</span></div><strong class="kpi-value" data-metric="tasks.pending">—</strong><div class="kpi-foot">Waiting to be started</div></article>
+          <article class="kpi-card"><div class="kpi-top"><span>Completed</span><span class="kpi-icon green">✓</span></div><strong class="kpi-value" data-metric="tasks.completed">—</strong><div class="kpi-foot">Successfully completed</div></article>
+          <article class="kpi-card"><div class="kpi-top"><span>Failed</span><span class="kpi-icon red">!</span></div><strong class="kpi-value" data-metric="tasks.failed">—</strong><div class="kpi-foot">Tasks needing attention</div></article>
+          <article class="kpi-card agent-kpi"><div class="kpi-top"><span>Agents</span><span class="kpi-icon cyan">✳</span></div><strong class="kpi-value" data-metric="agents.total">—</strong><div class="kpi-foot"><i class="status-dot green-dot"></i><span data-metric="agents.currently_executing">—</span> currently running</div></article>
+        </section>
+
+        <section class="summary-grid" aria-label="Task summary">
+          <article class="panel task-summary-panel">
+            <div class="panel-heading"><div><h2>Task summary</h2><p>Distribution by current status</p></div><span class="panel-overline">LIFECYCLE</span></div>
+            <div class="task-summary-body" id="task-summary">
+              <div class="summary-total"><strong data-metric="tasks.total">—</strong><span>Total tasks</span></div>
+              <div class="summary-bars" id="summary-bars"><div class="loading-line"></div><div class="loading-line"></div><div class="loading-line"></div><div class="loading-line"></div></div>
+            </div>
+          </article>
+          <article class="panel execution-summary-panel">
+            <div class="panel-heading"><div><h2>Execution pulse</h2><p>Agent capacity from execution history</p></div><span class="pulse-icon">⌁</span></div>
+            <div class="pulse-content"><div class="pulse-number"><strong data-metric="agents.currently_executing">—</strong><span>of <b data-metric="agents.total">—</b> agents running</span></div><div class="agent-pips" id="agent-pips"><span class="pip-skeleton"></span><span class="pip-skeleton"></span><span class="pip-skeleton"></span></div><div class="pulse-caption" id="pulse-caption">Derived from running execution records</div></div>
+          </article>
+        </section>
+
+        <section class="section-block" id="agents">
+          <div class="section-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span>TEAM STATUS</div><h2>Agents monitoring</h2><p>Registered agents and their latest observed activity.</p></div><span class="section-count" id="agent-section-count">— agents</span></div>
+          <div class="agent-grid" id="agent-grid"><div class="agent-skeleton"></div><div class="agent-skeleton"></div><div class="agent-skeleton"></div></div>
+          <div class="section-error hidden" id="agents-error"></div>
+        </section>
+
+        <section class="section-block activity-section" id="activity">
+          <div class="section-heading activity-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span>EXECUTION LOG</div><h2>Recent activity</h2><p>Latest agent executions across the office.</p></div><span class="activity-window">LATEST RUNS</span></div>
+          <div class="panel activity-panel">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>AGENT</th><th>TASK</th><th>STATUS</th><th>STARTED</th><th>DURATION</th></tr></thead>
+                <tbody id="activity-body"><tr><td colspan="5"><div class="table-loading"><span class="spinner"></span>Loading recent activity…</div></td></tr></tbody>
+              </table>
+            </div>
+            <div class="activity-error hidden" id="activity-error"></div>
+            <div class="activity-footer"><span id="activity-page-label">—</span><div class="pagination"><button id="prev-page" type="button" aria-label="Previous page" disabled>←</button><button id="next-page" type="button" aria-label="Next page" disabled>→</button></div></div>
+          </div>
+        </section>
+        <footer class="page-footer"><span>Astro AI Office</span><span>Operational data is provided by the office API.</span></footer>
+      </div>
+    </main>
+  </div>
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="/dashboard-ui/dashboard.js"></script>
+</body>
+</html>

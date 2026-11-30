@@ -1,5 +1,8 @@
 
+from pathlib import Path
+
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from app.api.routes import router
 
 app = FastAPI(
@@ -9,6 +12,11 @@ app = FastAPI(
 )
 
 app.include_router(router)
+app.mount(
+    "/dashboard-ui",
+    StaticFiles(directory=Path(__file__).parent / "static", html=True),
+    name="dashboard-ui",
+)
 
 
 @app.get("/")
