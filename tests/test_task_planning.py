@@ -69,6 +69,7 @@ class OrchestratorPlanningTests(unittest.TestCase):
         self.call_lock = threading.Lock()
         self.fail_agent = None
         self.delay = 0
+        self.observed_plan_statuses = []
 
     def tearDown(self):
         storage.DB_PATH = self.original_db_path
@@ -82,6 +83,7 @@ class OrchestratorPlanningTests(unittest.TestCase):
     def recording_runner(self, agent_id, task, task_id=None):
         with self.call_lock:
             self.calls.append((agent_id, task, task_id))
+            self.observed_plan_statuses.append(storage.get_task_plan(task_id)["status"])
         if self.delay:
             time.sleep(self.delay)
 
@@ -118,10 +120,20 @@ class OrchestratorPlanningTests(unittest.TestCase):
         self.assertEqual([call[0] for call in self.calls], expected)
         self.assertTrue(all(call[2] == task_id for call in self.calls))
         self.assertIn("output from software_engineer", self.calls[1][1])
-        self.assertEqual(response["plan"]["status"], "planned")
+        self.assertEqual(response["plan"]["status"], "completed")
+        self.assertEqual(response["plan"]["execution_order"], expected)
+        self.assertEqual(
+            [agent["agent_id"] for agent in response["plan"]["selected_agents"]],
+            expected,
+        )
+        self.assertTrue(response["plan"]["plan_id"])
+        self.assertTrue(response["plan"]["created_at"])
+        self.assertEqual(self.observed_plan_statuses, ["executing", "executing"])
         self.assertEqual(storage.get_task(task_id)["status"], "completed")
+        self.assertEqual(storage.get_task_plan(task_id)["status"], "completed")
         rows = list(reversed(storage.get_executions(task_id=task_id)))
         self.assertEqual([row["agent_id"] for row in rows], expected)
+        self.assertEqual(response["plan"]["execution_order"], [row["agent_id"] for row in rows])
 
     def test_design_task_excludes_other_agents(self):
         task_id = self.create_pending_task("Design the visual layout")
@@ -150,18 +162,49 @@ class OrchestratorPlanningTests(unittest.TestCase):
         self.assertEqual(raised.exception.agent_id, "qa_engineer")
         self.assertEqual([call[0] for call in self.calls], ["software_engineer", "qa_engineer"])
         self.assertEqual(storage.get_task(task_id)["status"], "failed")
+        self.assertEqual(storage.get_task_plan(task_id)["status"], "failed")
+        self.assertEqual(raised.exception.plan["status"], "failed")
+        self.assertTrue(all(status == "executing" for status in self.observed_plan_statuses))
         rows = list(reversed(storage.get_executions(task_id=task_id)))
         self.assertEqual([row["status"] for row in rows], ["completed", "failed"])
+
+    def test_plan_retrieval_and_missing_task_or_plan(self):
+        task_id = self.create_pending_task("Design a UI")
+        self.assertIsNone(storage.get_task_plan(task_id))
+        self.assertIsNone(storage.get_task_plan(-1))
+
+        original_claim = storage.claim_task_and_start_plan
+
+        def verify_planned_then_claim(task_id, updated_at):
+            self.assertEqual(storage.get_task_plan(task_id)["status"], "planned")
+            return original_claim(task_id, updated_at)
+
+        with patch.object(orchestrator, "run_agent", self.recording_runner):
+            with patch.object(
+                orchestrator,
+                "claim_task_and_start_plan",
+                side_effect=verify_planned_then_claim,
+            ):
+                response = orchestrator.orchestrate_task(task_id)
+        persisted = storage.get_task_plan(task_id)
+        self.assertEqual(persisted["plan_id"], response["plan"]["plan_id"])
+        self.assertEqual(persisted["selected_agents"], response["plan"]["selected_agents"])
+        self.assertEqual(persisted["execution_order"], ["ui_ux_designer"])
+        self.assertEqual(persisted["status"], "completed")
+
+        with self.assertRaises(orchestrator.TaskNotFoundError):
+            orchestrator.orchestrate_task(-1)
 
     def test_status_persistence_failure_is_reported(self):
         task_id = self.create_pending_task("Implement the API")
         self.fail_agent = "software_engineer"
         with patch.object(orchestrator, "run_agent", self.recording_runner), patch.object(
-            orchestrator, "transition_task_status", side_effect=RuntimeError("database unavailable")
+            orchestrator, "transition_task_and_plan_status", side_effect=RuntimeError("database unavailable")
         ):
             with self.assertRaises(orchestrator.TaskStatusPersistenceError):
                 orchestrator.orchestrate_task(task_id)
         self.assertEqual(storage.get_task(task_id)["status"], "in_progress")
+        self.assertEqual(storage.get_task_plan(task_id)["status"], "executing")
 
     def test_concurrent_claim_runs_one_plan(self):
         task_id = self.create_pending_task("Implement the API")

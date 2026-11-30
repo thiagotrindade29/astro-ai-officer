@@ -2,10 +2,11 @@
 from datetime import datetime, timezone
 
 from app.memory.storage import (
-    claim_task_for_orchestration,
+    claim_task_and_start_plan,
     create_task,
     get_task,
-    transition_task_status,
+    save_task_plan,
+    transition_task_and_plan_status,
 )
 from app.agents.runner import run_agent
 from app.core.planner import create_execution_plan
@@ -68,15 +69,51 @@ def orchestrate_task(task_id):
         raise TaskNotFoundError("Task not found")
 
     plan = create_execution_plan(task)
+    now = datetime.now(timezone.utc).isoformat()
+    selected_agents = plan["agents"]
+    execution_order = [item["agent_id"] for item in selected_agents]
 
-    claimed, current_task = claim_task_for_orchestration(
-        task_id=task_id,
-        updated_at=datetime.now(timezone.utc).isoformat(),
-    )
+    try:
+        persisted_plan = save_task_plan(
+            task_id=task_id,
+            objective=plan["objective"],
+            selected_agents=selected_agents,
+            execution_order=execution_order,
+            reasoning_summary=plan["reasoning_summary"],
+            created_at=now,
+        )
+    except Exception as error:
+        raise TaskStatusPersistenceError(
+            f"Task plan could not be persisted: {error}"
+        ) from error
+
+    if persisted_plan is None:
+        current_task = get_task(task_id)
+        if current_task is None:
+            raise TaskNotFoundError("Task not found")
+        raise TaskNotEligibleError(current_task["status"])
+
+    plan.update({
+        "plan_id": persisted_plan["plan_id"],
+        "selected_agents": persisted_plan["selected_agents"],
+        "execution_order": persisted_plan["execution_order"],
+        "created_at": persisted_plan["created_at"],
+        "updated_at": persisted_plan["updated_at"],
+    })
+
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        claimed, current_task = claim_task_and_start_plan(task_id, now)
+    except Exception as error:
+        raise TaskStatusPersistenceError(
+            f"Task and plan could not be started consistently: {error}"
+        ) from error
     if not claimed:
         if current_task is None:
             raise TaskNotFoundError("Task not found")
         raise TaskNotEligibleError(current_task["status"])
+    plan["status"] = "executing"
+    plan["updated_at"] = now
 
     executions = []
     for planned_agent in plan["agents"]:
@@ -103,9 +140,10 @@ def orchestrate_task(task_id):
         except Exception as error:
             failure = AgentExecutionFailure(agent_id, str(error), executions, plan)
             try:
-                updated = transition_task_status(
-                    task_id, "in_progress", "failed",
-                    datetime.now(timezone.utc).isoformat(),
+                failed_at = datetime.now(timezone.utc).isoformat()
+                updated = transition_task_and_plan_status(
+                    task_id, "failed",
+                    failed_at,
                 )
             except Exception as persistence_error:
                 raise TaskStatusPersistenceError(
@@ -115,13 +153,13 @@ def orchestrate_task(task_id):
                 raise TaskStatusPersistenceError(
                     f"Agent '{agent_id}' failed, but Task status was not in_progress and could not be set to failed"
                 ) from failure
+            plan["status"] = "failed"
+            plan["updated_at"] = failed_at
             raise failure from error
 
     try:
-        updated = transition_task_status(
-            task_id, "in_progress", "completed",
-            datetime.now(timezone.utc).isoformat(),
-        )
+        completed_at = datetime.now(timezone.utc).isoformat()
+        updated = transition_task_and_plan_status(task_id, "completed", completed_at)
     except Exception as error:
         raise TaskStatusPersistenceError(
             f"All agents completed, but Task completion status could not be persisted: {error}"
@@ -130,6 +168,8 @@ def orchestrate_task(task_id):
         raise TaskStatusPersistenceError(
             "All agents completed, but Task status was not in_progress and could not be set to completed"
         )
+    plan["status"] = "completed"
+    plan["updated_at"] = completed_at
 
     return {
         "task": get_task(task_id),

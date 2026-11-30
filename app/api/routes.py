@@ -19,6 +19,7 @@ from app.memory.storage import (
     get_task,
     get_executions,
     get_execution,
+    get_task_plan,
 )
 
 from app.models.schemas import (
@@ -105,6 +106,18 @@ def task_details(task_id: int):
         )
 
     return task
+
+
+@router.get("/tasks/{task_id}/plan")
+def task_plan_endpoint(task_id: int):
+    task = get_task(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    plan = get_task_plan(task_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="Task plan not found")
+    return plan
 
 @router.patch("/tasks/{task_id}/status")
 def update_task_status_endpoint(

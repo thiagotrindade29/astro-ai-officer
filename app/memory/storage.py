@@ -1,4 +1,5 @@
 import sqlite3
+import json
 from pathlib import Path
 
 
@@ -49,6 +50,22 @@ def initialize_database():
             )
         """)
 
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS task_plans (
+                plan_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                task_id INTEGER NOT NULL UNIQUE,
+                objective TEXT NOT NULL,
+                selected_agents TEXT NOT NULL,
+                execution_order TEXT NOT NULL,
+                reasoning_summary TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'planned'
+                    CHECK (status IN ('planned', 'executing', 'completed', 'failed')),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+            )
+        """)
+
         connection.commit()
 
 
@@ -96,6 +113,126 @@ def get_task(task_id):
         row = cursor.fetchone()
 
         return dict(row) if row else None
+
+
+def _decode_task_plan(row):
+    if row is None:
+        return None
+    result = dict(row)
+    result["selected_agents"] = json.loads(result["selected_agents"])
+    result["execution_order"] = json.loads(result["execution_order"])
+    return result
+
+
+def save_task_plan(
+    task_id,
+    objective,
+    selected_agents,
+    execution_order,
+    reasoning_summary,
+    created_at,
+):
+    """Persist/update a pending Task's deterministic plan."""
+    with get_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        task = connection.execute(
+            "SELECT status FROM tasks WHERE id = ?", (task_id,)
+        ).fetchone()
+        if task is None or task["status"] != "pending":
+            connection.rollback()
+            return None
+
+        connection.execute("""
+            INSERT INTO task_plans (
+                task_id, objective, selected_agents, execution_order,
+                reasoning_summary, status, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, 'planned', ?, ?)
+            ON CONFLICT(task_id) DO UPDATE SET
+                objective = excluded.objective,
+                selected_agents = excluded.selected_agents,
+                execution_order = excluded.execution_order,
+                reasoning_summary = excluded.reasoning_summary,
+                status = 'planned',
+                updated_at = excluded.updated_at
+        """, (
+            task_id,
+            objective,
+            json.dumps(selected_agents),
+            json.dumps(execution_order),
+            reasoning_summary,
+            created_at,
+            created_at,
+        ))
+        row = connection.execute(
+            "SELECT * FROM task_plans WHERE task_id = ?", (task_id,)
+        ).fetchone()
+        connection.commit()
+        return _decode_task_plan(row)
+
+
+def get_task_plan(task_id):
+    with get_connection() as connection:
+        row = connection.execute(
+            "SELECT * FROM task_plans WHERE task_id = ?", (task_id,)
+        ).fetchone()
+        return _decode_task_plan(row)
+
+
+def claim_task_and_start_plan(task_id, updated_at):
+    """Atomically claim a pending Task and move its plan to executing."""
+    with get_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        cursor = connection.execute("""
+            UPDATE tasks SET status = 'in_progress', updated_at = ?
+            WHERE id = ? AND status = 'pending'
+        """, (updated_at, task_id))
+        if cursor.rowcount != 1:
+            row = connection.execute(
+                "SELECT * FROM tasks WHERE id = ?", (task_id,)
+            ).fetchone()
+            connection.rollback()
+            return False, dict(row) if row else None
+
+        plan_cursor = connection.execute("""
+            UPDATE task_plans SET status = 'executing', updated_at = ?
+            WHERE task_id = ? AND status = 'planned'
+        """, (updated_at, task_id))
+        if plan_cursor.rowcount != 1:
+            connection.rollback()
+            raise RuntimeError("Task plan could not transition to executing")
+
+        row = connection.execute(
+            "SELECT * FROM tasks WHERE id = ?", (task_id,)
+        ).fetchone()
+        connection.commit()
+        return True, dict(row)
+
+
+def transition_task_and_plan_status(task_id, status, updated_at):
+    """Atomically transition an executing Task and its plan together."""
+    if status not in {"completed", "failed"}:
+        raise ValueError("Invalid Task and plan terminal status")
+
+    with get_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        task_cursor = connection.execute("""
+            UPDATE tasks SET status = ?, updated_at = ?
+            WHERE id = ? AND status = 'in_progress'
+        """, (status, updated_at, task_id))
+        if task_cursor.rowcount != 1:
+            connection.rollback()
+            return False
+
+        plan_cursor = connection.execute("""
+            UPDATE task_plans SET status = ?, updated_at = ?
+            WHERE task_id = ? AND status = 'executing'
+        """, (status, updated_at, task_id))
+        if plan_cursor.rowcount != 1:
+            connection.rollback()
+            raise RuntimeError("Task plan status could not be synchronized")
+
+        connection.commit()
+        return True
 
 
 def update_task_status(task_id, status, updated_at):
