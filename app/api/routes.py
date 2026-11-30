@@ -12,6 +12,11 @@ from app.core.orchestrator import (
     orchestrate_task,
     update_task_in_office,
 )
+from app.core.dashboard import (
+    get_dashboard_activity,
+    get_dashboard_agents,
+    get_dashboard_overview,
+)
 
 from app.memory.storage import (
     initialize_database,
@@ -41,6 +46,28 @@ router = APIRouter()
 
 # Initialize database
 initialize_database()
+
+
+# --------------------------------------------------
+# DASHBOARD OBSERVABILITY
+# --------------------------------------------------
+
+@router.get("/dashboard/overview")
+def dashboard_overview_endpoint():
+    return get_dashboard_overview()
+
+
+@router.get("/dashboard/agents")
+def dashboard_agents_endpoint():
+    return get_dashboard_agents()
+
+
+@router.get("/dashboard/activity")
+def dashboard_activity_endpoint(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+):
+    return get_dashboard_activity(limit=limit, offset=offset)
 
 
 # --------------------------------------------------

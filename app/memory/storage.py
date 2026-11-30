@@ -421,9 +421,11 @@ def get_executions(
         query += " AND status = ?"
         parameters.append(status)
 
-    query += " ORDER BY id DESC LIMIT ? OFFSET ?"
+    query += " ORDER BY id DESC"
 
-    parameters.extend([limit, offset])
+    if limit is not None:
+        query += " LIMIT ? OFFSET ?"
+        parameters.extend([limit, offset])
 
     with get_connection() as connection:
         cursor = connection.execute(query, parameters)
