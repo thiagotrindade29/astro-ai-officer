@@ -1,6 +1,7 @@
 import sqlite3
 from pathlib import Path
 
+
 DB_PATH = Path("/app/data/office.db")
 
 
@@ -121,6 +122,59 @@ def update_task_status(task_id, status, updated_at):
         return cursor.rowcount > 0
 
 
+def claim_task_for_orchestration(task_id, updated_at):
+    """Atomically move a pending task to in_progress.
+
+    Returns (claimed, current_task). The status read only classifies a failed
+    conditional update; it is not used as the concurrency guard.
+    """
+    with get_connection() as connection:
+        cursor = connection.execute("""
+            UPDATE tasks
+            SET status = 'in_progress', updated_at = ?
+            WHERE id = ? AND status = 'pending'
+        """, (updated_at, task_id))
+        connection.commit()
+        row = connection.execute(
+            "SELECT * FROM tasks WHERE id = ?", (task_id,)
+        ).fetchone()
+        return cursor.rowcount == 1, dict(row) if row else None
+
+
+def transition_task_status(task_id, expected_status, status, updated_at):
+    allowed_transitions = {
+        ("in_progress", "completed"),
+        ("in_progress", "failed"),
+    }
+    if (expected_status, status) not in allowed_transitions:
+        raise ValueError("Invalid orchestration task status transition")
+
+    with get_connection() as connection:
+        cursor = connection.execute("""
+            UPDATE tasks
+            SET status = ?, updated_at = ?
+            WHERE id = ? AND status = ?
+        """, (status, updated_at, task_id, expected_status))
+        connection.commit()
+        return cursor.rowcount == 1
+
+
+def update_task_status_manually(task_id, status, updated_at):
+    """Allow manual updates except changes involving the orchestration lock."""
+    allowed_statuses = {"pending", "completed", "failed"}
+    if status not in allowed_statuses:
+        raise ValueError("Manual status must be pending, completed, or failed")
+
+    with get_connection() as connection:
+        cursor = connection.execute("""
+            UPDATE tasks
+            SET status = ?, updated_at = ?
+            WHERE id = ? AND status != 'in_progress'
+        """, (status, updated_at, task_id))
+        connection.commit()
+        return cursor.rowcount > 0
+
+
 # --------------------------------------------------
 # EXECUTION HISTORY
 # --------------------------------------------------
@@ -203,21 +257,38 @@ def get_execution(execution_id):
         return dict(row) if row else None
 
 
-def get_executions(task_id=None):
-    with get_connection() as connection:
+def get_executions(
+    task_id=None,
+    agent_id=None,
+    status=None,
+    limit=20,
+    offset=0,
+):
+    query = """
+        SELECT *
+        FROM agent_executions
+        WHERE 1=1
+    """
 
-        if task_id is not None:
-            cursor = connection.execute("""
-                SELECT *
-                FROM agent_executions
-                WHERE task_id = ?
-                ORDER BY id DESC
-            """, (task_id,))
-        else:
-            cursor = connection.execute("""
-                SELECT *
-                FROM agent_executions
-                ORDER BY id DESC
-            """)
+    parameters = []
+
+    if task_id is not None:
+        query += " AND task_id = ?"
+        parameters.append(task_id)
+
+    if agent_id is not None:
+        query += " AND agent_id = ?"
+        parameters.append(agent_id)
+
+    if status is not None:
+        query += " AND status = ?"
+        parameters.append(status)
+
+    query += " ORDER BY id DESC LIMIT ? OFFSET ?"
+
+    parameters.extend([limit, offset])
+
+    with get_connection() as connection:
+        cursor = connection.execute(query, parameters)
 
         return [dict(row) for row in cursor.fetchall()]

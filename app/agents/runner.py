@@ -21,7 +21,7 @@ def get_timestamp():
     return datetime.now(timezone.utc).isoformat()
 
 
-def run_agent(agent_id: str, task: str):
+def run_agent(agent_id: str, task: str, task_id: int | None = None):
     agent = get_agent(agent_id)
 
     if not agent:
@@ -56,11 +56,11 @@ def run_agent(agent_id: str, task: str):
 
     # Create execution history before running the agent
     execution_id = create_execution(
-        task_id=None,
-        agent_id=agent_id,
-        input_data=task,
-        started_at=get_timestamp()
-    )
+    task_id=task_id,
+    agent_id=agent_id,
+    input_data=task,
+    started_at=get_timestamp()
+   )
 
     try:
         response = provider(

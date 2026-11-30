@@ -1,9 +1,15 @@
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
+from typing import Literal
 
 from app.core.orchestrator import (
+    AgentExecutionFailure,
+    TaskNotEligibleError,
+    TaskNotFoundError,
+    TaskStatusPersistenceError,
     create_task_in_office,
     get_office_plan,
+    orchestrate_task,
     update_task_in_office,
 )
 
@@ -11,6 +17,8 @@ from app.memory.storage import (
     initialize_database,
     get_tasks,
     get_task,
+    get_executions,
+    get_execution,
 )
 
 from app.models.schemas import (
@@ -103,18 +111,74 @@ def update_task_status_endpoint(
     task_id: int,
     request: TaskStatusUpdateRequest,
 ):
+    existing_task = get_task(task_id)
+    if existing_task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if existing_task["status"] == "in_progress" or request.status == "in_progress":
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "task_status_locked",
+                "message": "Manual status changes are not allowed for an actively orchestrated Task.",
+                "status": existing_task["status"],
+            },
+        )
     task = update_task_in_office(
         task_id=task_id,
         status=request.status,
     )
 
     if task is None:
+        if get_task(task_id) is not None:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "task_status_locked",
+                    "message": "Task status changed concurrently; retry with the current status.",
+                },
+            )
         raise HTTPException(
             status_code=404,
             detail="Task not found",
         )
 
     return task
+
+
+@router.post("/tasks/{task_id}/orchestrate")
+def orchestrate_task_endpoint(task_id: int):
+    try:
+        return orchestrate_task(task_id)
+    except TaskNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except TaskNotEligibleError as error:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "task_not_eligible",
+                "message": str(error),
+                "status": error.status,
+            },
+        )
+    except AgentExecutionFailure as error:
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "code": "agent_execution_failed",
+                "message": error.message,
+                "failed_agent": error.agent_id,
+                "completed_executions": error.completed_executions,
+                "plan": error.plan,
+            },
+        )
+    except TaskStatusPersistenceError as error:
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "task_status_persistence_failed",
+                "message": str(error),
+            },
+        )
 
 
 # --------------------------------------------------
@@ -147,11 +211,22 @@ def agent_details(agent_id: str):
 def execute_agent(
     agent_id: str,
     request: AgentRunRequest,
+    task_id: int | None = None,
 ):
+    if task_id is not None:
+        linked_task = get_task(task_id)
+
+        if linked_task is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Task not found",
+            )
+
     try:
         return run_agent(
             agent_id=agent_id,
             task=request.task,
+            task_id=task_id,
         )
 
     except ValueError as error:
@@ -171,3 +246,59 @@ def execute_agent(
             status_code=502,
             detail=f"AI provider error: {str(error)}",
         )
+
+# --------------------------------------------------
+# EXECUTION HISTORY
+# --------------------------------------------------
+
+@router.get("/executions")
+def list_executions_endpoint(
+    agent_id: str | None = None,
+    status: Literal["running", "completed", "failed"] | None = None,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+):
+    return get_executions(
+        agent_id=agent_id,
+        status=status,
+        limit=limit,
+        offset=offset,
+    )
+
+@router.get("/executions/{execution_id}")
+def execution_details_endpoint(execution_id: int):
+    execution = get_execution(execution_id)
+
+    if execution is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Execution not found",
+        )
+
+    return execution
+
+@router.get("/tasks/{task_id}/executions")
+def task_executions_endpoint(
+    task_id: int,
+    agent_id: str | None = None,
+    status: Literal["running", "completed", "failed"] | None = None,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+):
+    task = get_task(task_id)
+
+    if task is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Task not found",
+        )
+
+    executions = get_executions(
+        task_id=task_id,
+        agent_id=agent_id,
+        status=status,
+        limit=limit,
+        offset=offset,
+    )
+
+    return executions
