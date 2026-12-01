@@ -114,6 +114,23 @@ class DashboardAggregationTests(unittest.TestCase):
         self.assertNotIn("output", item)
         self.assertNotIn("error", item)
 
+    def test_monitoring_snapshot_tracks_active_task_and_execution(self):
+        task_id = self.create_task("Live task", "in_progress")
+        execution_id = self.create_execution("software_engineer", task_id, status="running")
+
+        snapshot = dashboard.get_dashboard_monitoring(limit=8, offset=0)
+
+        agent = next(item for item in snapshot["agents"] if item["agent_id"] == "software_engineer")
+        self.assertEqual(agent["current_status"], "executing")
+        self.assertEqual(agent["current_task"]["id"], task_id)
+        self.assertEqual(snapshot["activity"]["items"][0]["id"], execution_id)
+        self.assertEqual(snapshot["activity"]["items"][0]["task_id"], task_id)
+        self.assertEqual(snapshot["overview"]["tasks"]["in_progress"], 1)
+        serialized = str(snapshot)
+        self.assertNotIn("private input", serialized)
+        self.assertNotIn("private output", serialized)
+        self.assertNotIn("private error", serialized)
+
     def test_empty_database_and_unavailable_timestamps(self):
         overview = dashboard.get_dashboard_overview()
         self.assertEqual(overview["tasks"]["total"], 0)

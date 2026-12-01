@@ -14,4 +14,6 @@ export const dashboardApi = {
   agents: () => getJson("/dashboard/agents"),
   activity: (limit = 8, offset = 0) =>
     getJson(`/dashboard/activity?limit=${limit}&offset=${offset}`),
+  monitoring: (limit = 8, offset = 0) =>
+    getJson(`/dashboard/monitoring?limit=${limit}&offset=${offset}`),
 };

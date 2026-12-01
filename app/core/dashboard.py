@@ -120,3 +120,12 @@ def get_dashboard_activity(limit=20, offset=0):
         "offset": offset,
         "has_more": has_more,
     }
+
+
+def get_dashboard_monitoring(limit=20, offset=0):
+    """One polling snapshot for the dashboard, composed from the existing safe observability views."""
+    return {
+        "overview": get_dashboard_overview(),
+        "agents": get_dashboard_agents(),
+        "activity": get_dashboard_activity(limit=limit, offset=offset),
+    }
