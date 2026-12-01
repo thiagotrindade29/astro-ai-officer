@@ -66,6 +66,60 @@ def initialize_database():
             )
         """)
 
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS task_plan_revisions (
+                plan_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                task_id INTEGER NOT NULL,
+                revision_number INTEGER NOT NULL,
+                objective TEXT NOT NULL,
+                selected_agents TEXT NOT NULL,
+                execution_order TEXT NOT NULL,
+                reasoning_summary TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'planned'
+                    CHECK (status IN ('planned', 'executing', 'completed', 'failed')),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE (task_id, revision_number),
+                FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+            )
+        """)
+
+        # Keep task_plans as the current-plan projection for compatibility;
+        # revisions are the append-only source of plan identity and history.
+        plan_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(task_plans)")
+        }
+        if "active_plan_id" not in plan_columns:
+            connection.execute("""
+                ALTER TABLE task_plans ADD COLUMN active_plan_id INTEGER
+                    REFERENCES task_plan_revisions(plan_id)
+            """)
+
+        execution_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(agent_executions)")
+        }
+        if "plan_id" not in execution_columns:
+            connection.execute("""
+                ALTER TABLE agent_executions ADD COLUMN plan_id INTEGER
+                    REFERENCES task_plan_revisions(plan_id) ON DELETE SET NULL
+            """)
+
+        # Upgrade existing databases without inventing execution-to-plan links.
+        connection.execute("""
+            INSERT OR IGNORE INTO task_plan_revisions (
+                plan_id, task_id, revision_number, objective, selected_agents,
+                execution_order, reasoning_summary, status, created_at, updated_at
+            )
+            SELECT plan_id, task_id, 1, objective, selected_agents,
+                   execution_order, reasoning_summary, status, created_at, updated_at
+            FROM task_plans
+        """)
+        connection.execute("""
+            UPDATE task_plans
+            SET active_plan_id = plan_id
+            WHERE active_plan_id IS NULL
+        """)
+
         connection.commit()
 
 
@@ -124,6 +178,20 @@ def _decode_task_plan(row):
     return result
 
 
+def _get_active_task_plan(connection, task_id):
+    row = connection.execute("""
+        SELECT revision.*
+        FROM task_plans AS active
+        JOIN task_plan_revisions AS revision
+          ON revision.plan_id = active.active_plan_id
+        WHERE active.task_id = ?
+    """, (task_id,)).fetchone()
+    plan = _decode_task_plan(row)
+    if plan is not None:
+        plan.pop("revision_number", None)
+    return plan
+
+
 def save_task_plan(
     task_id,
     objective,
@@ -131,8 +199,9 @@ def save_task_plan(
     execution_order,
     reasoning_summary,
     created_at,
+    create_revision=True,
 ):
-    """Persist/update a pending Task's deterministic plan."""
+    """Append a plan revision and update the compatibility current-plan row."""
     with get_connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
         task = connection.execute(
@@ -142,18 +211,55 @@ def save_task_plan(
             connection.rollback()
             return None
 
+        active = connection.execute("""
+            SELECT active.status, active.active_plan_id
+            FROM task_plans AS active
+            WHERE active.task_id = ?
+        """, (task_id,)).fetchone()
+        if (
+            not create_revision
+            and active is not None
+            and active["status"] == "planned"
+            and active["active_plan_id"] is not None
+        ):
+            plan = _get_active_task_plan(connection, task_id)
+            connection.commit()
+            return plan
+
+        revision_number = connection.execute("""
+            SELECT COALESCE(MAX(revision_number), 0) + 1
+            FROM task_plan_revisions WHERE task_id = ?
+        """, (task_id,)).fetchone()[0]
+        revision_cursor = connection.execute("""
+            INSERT INTO task_plan_revisions (
+                task_id, revision_number, objective, selected_agents,
+                execution_order, reasoning_summary, status, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, 'planned', ?, ?)
+        """, (
+            task_id,
+            revision_number,
+            objective,
+            json.dumps(selected_agents),
+            json.dumps(execution_order),
+            reasoning_summary,
+            created_at,
+            created_at,
+        ))
+        revision_id = revision_cursor.lastrowid
+
         connection.execute("""
             INSERT INTO task_plans (
                 task_id, objective, selected_agents, execution_order,
-                reasoning_summary, status, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, 'planned', ?, ?)
+                reasoning_summary, status, created_at, updated_at, active_plan_id
+            ) VALUES (?, ?, ?, ?, ?, 'planned', ?, ?, ?)
             ON CONFLICT(task_id) DO UPDATE SET
                 objective = excluded.objective,
                 selected_agents = excluded.selected_agents,
                 execution_order = excluded.execution_order,
                 reasoning_summary = excluded.reasoning_summary,
                 status = 'planned',
-                updated_at = excluded.updated_at
+                updated_at = excluded.updated_at,
+                active_plan_id = excluded.active_plan_id
         """, (
             task_id,
             objective,
@@ -162,20 +268,26 @@ def save_task_plan(
             reasoning_summary,
             created_at,
             created_at,
+            revision_id,
         ))
-        row = connection.execute(
-            "SELECT * FROM task_plans WHERE task_id = ?", (task_id,)
-        ).fetchone()
+        plan = _get_active_task_plan(connection, task_id)
         connection.commit()
-        return _decode_task_plan(row)
+        return plan
 
 
 def get_task_plan(task_id):
     with get_connection() as connection:
-        row = connection.execute(
-            "SELECT * FROM task_plans WHERE task_id = ?", (task_id,)
-        ).fetchone()
-        return _decode_task_plan(row)
+        return _get_active_task_plan(connection, task_id)
+
+
+def get_task_plan_revisions(task_id):
+    with get_connection() as connection:
+        rows = connection.execute("""
+            SELECT * FROM task_plan_revisions
+            WHERE task_id = ?
+            ORDER BY revision_number ASC
+        """, (task_id,)).fetchall()
+        return [_decode_task_plan(row) for row in rows]
 
 
 def claim_task_and_start_plan(task_id, updated_at):
@@ -200,6 +312,17 @@ def claim_task_and_start_plan(task_id, updated_at):
         if plan_cursor.rowcount != 1:
             connection.rollback()
             raise RuntimeError("Task plan could not transition to executing")
+
+        revision_cursor = connection.execute("""
+            UPDATE task_plan_revisions
+            SET status = 'executing', updated_at = ?
+            WHERE plan_id = (
+                SELECT active_plan_id FROM task_plans WHERE task_id = ?
+            ) AND status = 'planned'
+        """, (updated_at, task_id))
+        if revision_cursor.rowcount != 1:
+            connection.rollback()
+            raise RuntimeError("Active Task plan revision could not transition to executing")
 
         row = connection.execute(
             "SELECT * FROM tasks WHERE id = ?", (task_id,)
@@ -230,6 +353,17 @@ def transition_task_and_plan_status(task_id, status, updated_at):
         if plan_cursor.rowcount != 1:
             connection.rollback()
             raise RuntimeError("Task plan status could not be synchronized")
+
+        revision_cursor = connection.execute("""
+            UPDATE task_plan_revisions
+            SET status = ?, updated_at = ?
+            WHERE plan_id = (
+                SELECT active_plan_id FROM task_plans WHERE task_id = ?
+            ) AND status = 'executing'
+        """, (status, updated_at, task_id))
+        if revision_cursor.rowcount != 1:
+            connection.rollback()
+            raise RuntimeError("Active Task plan revision status could not be synchronized")
 
         connection.commit()
         return True
@@ -321,22 +455,33 @@ def create_execution(
     agent_id,
     input_data,
     started_at,
+    plan_id=None,
 ):
     with get_connection() as connection:
+        if plan_id is not None:
+            plan = connection.execute(
+                "SELECT task_id FROM task_plan_revisions WHERE plan_id = ?",
+                (plan_id,),
+            ).fetchone()
+            if plan is None or task_id is None or plan["task_id"] != task_id:
+                raise ValueError("Execution plan_id must belong to its Task")
+
         cursor = connection.execute("""
             INSERT INTO agent_executions (
                 task_id,
                 agent_id,
                 input,
                 status,
-                started_at
+                started_at,
+                plan_id
             )
-            VALUES (?, ?, ?, 'running', ?)
+            VALUES (?, ?, ?, 'running', ?, ?)
         """, (
             task_id,
             agent_id,
             input_data,
             started_at,
+            plan_id,
         ))
 
         connection.commit()

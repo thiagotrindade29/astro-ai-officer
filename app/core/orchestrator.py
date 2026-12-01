@@ -81,6 +81,7 @@ def orchestrate_task(task_id):
             execution_order=execution_order,
             reasoning_summary=plan["reasoning_summary"],
             created_at=now,
+            create_revision=False,
         )
     except Exception as error:
         raise TaskStatusPersistenceError(
@@ -128,6 +129,7 @@ def orchestrate_task(task_id):
                     executions,
                 ),
                 task_id=task_id,
+                plan_id=plan["plan_id"],
             )
             executions.append({
                 "agent_id": result["agent_id"],

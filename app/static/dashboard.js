@@ -1,7 +1,7 @@
 import { dashboardApi } from "./api.js";
 
 const ACTIVITY_PAGE_SIZE = 8;
-const REFRESH_INTERVAL_MS = 30_000;
+const REFRESH_INTERVAL_MS = 5_000;
 let activityOffset = 0;
 let activityHasMore = false;
 let toastTimer;
@@ -134,14 +134,10 @@ async function loadDashboard({ keepPage = true, quiet = false } = {}) {
   button.disabled = true;
   button.classList.add("is-loading");
   try {
-    const [overview, agents, activity] = await Promise.all([
-      dashboardApi.overview(),
-      dashboardApi.agents(),
-      dashboardApi.activity(ACTIVITY_PAGE_SIZE, activityOffset),
-    ]);
-    renderOverview(overview);
-    renderAgents(agents);
-    renderActivity(activity);
+    const snapshot = await dashboardApi.monitoring(ACTIVITY_PAGE_SIZE, activityOffset);
+    renderOverview(snapshot.overview);
+    renderAgents(snapshot.agents);
+    renderActivity(snapshot.activity);
     $("#agents-error").classList.add("hidden");
     $("#activity-error").classList.add("hidden");
     $("#dashboard-error").classList.add("hidden");
@@ -189,4 +185,9 @@ document.querySelectorAll(".nav-item").forEach((item) => {
 });
 
 loadDashboard({ quiet: true });
-window.setInterval(() => loadDashboard({ quiet: true }), REFRESH_INTERVAL_MS);
+window.setInterval(() => {
+  if (document.visibilityState === "visible") loadDashboard({ quiet: true });
+}, REFRESH_INTERVAL_MS);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") loadDashboard({ quiet: true });
+});

@@ -15,6 +15,7 @@ from app.core.orchestrator import (
 from app.core.dashboard import (
     get_dashboard_activity,
     get_dashboard_agents,
+    get_dashboard_monitoring,
     get_dashboard_overview,
 )
 
@@ -68,6 +69,14 @@ def dashboard_activity_endpoint(
     offset: int = Query(default=0, ge=0),
 ):
     return get_dashboard_activity(limit=limit, offset=offset)
+
+
+@router.get("/dashboard/monitoring")
+def dashboard_monitoring_endpoint(
+    limit: int = Query(default=8, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+):
+    return get_dashboard_monitoring(limit=limit, offset=offset)
 
 
 # --------------------------------------------------

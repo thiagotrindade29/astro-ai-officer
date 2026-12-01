@@ -1,4 +1,5 @@
 import sys
+import sqlite3
 import tempfile
 import threading
 import time
@@ -80,15 +81,17 @@ class OrchestratorPlanningTests(unittest.TestCase):
             title, description, datetime.now(timezone.utc).isoformat()
         )
 
-    def recording_runner(self, agent_id, task, task_id=None):
+    def recording_runner(self, agent_id, task, task_id=None, plan_id=None):
         with self.call_lock:
-            self.calls.append((agent_id, task, task_id))
+            self.calls.append((agent_id, task, task_id, plan_id))
             self.observed_plan_statuses.append(storage.get_task_plan(task_id)["status"])
         if self.delay:
             time.sleep(self.delay)
 
         now = datetime.now(timezone.utc).isoformat()
-        execution_id = storage.create_execution(task_id, agent_id, task, now)
+        execution_id = storage.create_execution(
+            task_id, agent_id, task, now, plan_id=plan_id
+        )
         if agent_id == self.fail_agent:
             storage.finish_execution(
                 execution_id, "failed", None, "simulated failure",
@@ -119,9 +122,16 @@ class OrchestratorPlanningTests(unittest.TestCase):
         self.assertEqual(response["workflow"], expected)
         self.assertEqual([call[0] for call in self.calls], expected)
         self.assertTrue(all(call[2] == task_id for call in self.calls))
+        plan_id = response["plan"]["plan_id"]
+        self.assertTrue(all(call[3] == plan_id for call in self.calls))
+        self.assertTrue(all(
+            row["plan_id"] == plan_id
+            for row in storage.get_executions(task_id=task_id)
+        ))
         self.assertIn("output from software_engineer", self.calls[1][1])
         self.assertEqual(response["plan"]["status"], "completed")
         self.assertEqual(response["plan"]["execution_order"], expected)
+        self.assertEqual(len(storage.get_task_plan_revisions(task_id)), 1)
         self.assertEqual(
             [agent["agent_id"] for agent in response["plan"]["selected_agents"]],
             expected,
@@ -223,6 +233,112 @@ class OrchestratorPlanningTests(unittest.TestCase):
 
         self.assertEqual(sorted(outcomes), ["completed", "rejected"])
         self.assertEqual(len(storage.get_executions(task_id=task_id)), 2)
+        self.assertEqual(len(storage.get_task_plan_revisions(task_id)), 1)
+
+    def test_plan_revisions_are_append_only_and_latest_is_active(self):
+        task_id = self.create_pending_task("Review the work")
+        first = storage.save_task_plan(
+            task_id,
+            "First objective",
+            [{"agent_id": "software_engineer"}],
+            ["software_engineer"],
+            "Initial plan",
+            "2026-01-01T00:00:00+00:00",
+        )
+        second = storage.save_task_plan(
+            task_id,
+            "Updated objective",
+            [{"agent_id": "qa_engineer"}],
+            ["qa_engineer"],
+            "Updated plan",
+            "2026-01-02T00:00:00+00:00",
+        )
+
+        history = storage.get_task_plan_revisions(task_id)
+        self.assertEqual([item["revision_number"] for item in history], [1, 2])
+        self.assertNotEqual(first["plan_id"], second["plan_id"])
+        self.assertEqual(history[0]["objective"], "First objective")
+        self.assertEqual(history[0]["execution_order"], ["software_engineer"])
+        self.assertEqual(history[1]["execution_order"], ["qa_engineer"])
+        self.assertEqual(storage.get_task_plan(task_id)["plan_id"], second["plan_id"])
+        self.assertEqual(storage.get_task_plan(task_id)["objective"], "Updated objective")
+
+        other_task_id = self.create_pending_task("Another task")
+        with self.assertRaisesRegex(ValueError, "must belong to its Task"):
+            storage.create_execution(
+                other_task_id,
+                "software_engineer",
+                "input",
+                "2026-01-03T00:00:00+00:00",
+                plan_id=second["plan_id"],
+            )
+
+    def test_execution_plan_link_is_optional_for_legacy_calls(self):
+        task_id = self.create_pending_task("Run an individual agent")
+        execution_id = storage.create_execution(
+            task_id, "software_engineer", "legacy input", "2026-01-01T00:00:00+00:00"
+        )
+        execution = storage.get_execution(execution_id)
+        self.assertIsNone(execution["plan_id"])
+
+    def test_legacy_database_migrates_plan_and_leaves_execution_unlinked(self):
+        legacy_path = Path(self.temp_dir.name) / "legacy.db"
+        current_db_path = storage.DB_PATH
+        storage.DB_PATH = legacy_path
+        try:
+            connection = sqlite3.connect(legacy_path)
+            try:
+                connection.executescript("""
+                    CREATE TABLE tasks (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        title TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        status TEXT NOT NULL DEFAULT 'pending',
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    );
+                    CREATE TABLE agent_executions (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        task_id INTEGER,
+                        agent_id TEXT NOT NULL,
+                        input TEXT NOT NULL,
+                        output TEXT,
+                        status TEXT NOT NULL DEFAULT 'running',
+                        error TEXT,
+                        started_at TEXT NOT NULL,
+                        finished_at TEXT,
+                        FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE SET NULL
+                    );
+                    CREATE TABLE task_plans (
+                        plan_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        task_id INTEGER NOT NULL UNIQUE,
+                        objective TEXT NOT NULL,
+                        selected_agents TEXT NOT NULL,
+                        execution_order TEXT NOT NULL,
+                        reasoning_summary TEXT NOT NULL,
+                        status TEXT NOT NULL DEFAULT 'planned'
+                            CHECK (status IN ('planned', 'executing', 'completed', 'failed')),
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL,
+                        FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+                    );
+                    INSERT INTO tasks VALUES (17, 'Legacy task', 'Description', 'completed', 'a', 'b');
+                    INSERT INTO agent_executions VALUES (31, 17, 'qa_engineer', 'input', 'output', 'completed', NULL, 'a', 'b');
+                    INSERT INTO task_plans VALUES (9, 17, 'Legacy objective', '[{"agent_id":"qa_engineer"}]', '["qa_engineer"]', 'Legacy summary', 'completed', 'a', 'b');
+                """)
+                connection.commit()
+            finally:
+                connection.close()
+
+            storage.initialize_database()
+            self.assertEqual(storage.get_task_plan(17)["plan_id"], 9)
+            self.assertEqual(storage.get_task_plan_revisions(17)[0]["revision_number"], 1)
+            self.assertEqual(storage.get_task_plan_revisions(17)[0]["status"], "completed")
+            self.assertIsNone(storage.get_execution(31)["plan_id"])
+            with storage.get_connection() as migrated:
+                self.assertEqual(migrated.execute("PRAGMA foreign_key_check").fetchall(), [])
+        finally:
+            storage.DB_PATH = current_db_path
 
 
 if __name__ == "__main__":
