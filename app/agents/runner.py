@@ -80,6 +80,8 @@ def run_agent(
     model = (
         os.getenv("OPENAI_MODEL", "gpt-5.5")
         if provider_name == "openai"
+        else os.getenv("OLLAMA_MODEL", "qwen2.5-coder:3b")
+        if provider_name == "ollama"
         else "mock-v1"
     )
 
