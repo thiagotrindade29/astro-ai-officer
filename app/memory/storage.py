@@ -77,6 +77,8 @@ def initialize_database():
                 reasoning_summary TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'planned'
                     CHECK (status IN ('planned', 'executing', 'completed', 'failed')),
+                failure_category TEXT,
+                failure_code TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 UNIQUE (task_id, revision_number),
@@ -103,6 +105,26 @@ def initialize_database():
                 ALTER TABLE agent_executions ADD COLUMN plan_id INTEGER
                     REFERENCES task_plan_revisions(plan_id) ON DELETE SET NULL
             """)
+        if "failure_category" not in execution_columns:
+            connection.execute(
+                "ALTER TABLE agent_executions ADD COLUMN failure_category TEXT"
+            )
+        if "failure_code" not in execution_columns:
+            connection.execute(
+                "ALTER TABLE agent_executions ADD COLUMN failure_code TEXT"
+            )
+
+        revision_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(task_plan_revisions)")
+        }
+        if "failure_category" not in revision_columns:
+            connection.execute(
+                "ALTER TABLE task_plan_revisions ADD COLUMN failure_category TEXT"
+            )
+        if "failure_code" not in revision_columns:
+            connection.execute(
+                "ALTER TABLE task_plan_revisions ADD COLUMN failure_code TEXT"
+            )
 
         # Upgrade existing databases without inventing execution-to-plan links.
         connection.execute("""
@@ -495,6 +517,8 @@ def finish_execution(
     output,
     error,
     finished_at,
+    failure_category=None,
+    failure_code=None,
 ):
     allowed_statuses = {
         "completed",
@@ -510,7 +534,9 @@ def finish_execution(
             SET status = ?,
                 output = ?,
                 error = ?,
-                finished_at = ?
+                finished_at = ?,
+                failure_category = ?,
+                failure_code = ?
             WHERE id = ?
               AND status = 'running'
         """, (
@@ -518,12 +544,66 @@ def finish_execution(
             output,
             error,
             finished_at,
+            failure_category,
+            failure_code,
             execution_id,
         ))
 
         connection.commit()
 
         return cursor.rowcount > 0
+
+
+def fail_execution_and_task_plan(
+    task_id, execution_id, failure_category, failure_code, error, updated_at
+):
+    """Atomically persist an orchestration failure and its Task/Plan state."""
+    with get_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if execution_id is not None:
+            execution_cursor = connection.execute("""
+                UPDATE agent_executions
+                SET status = 'failed', output = NULL, error = ?, finished_at = ?,
+                    failure_category = ?, failure_code = ?
+                WHERE id = ? AND task_id = ? AND status = 'running'
+            """, (
+                error, updated_at, failure_category, failure_code,
+                execution_id, task_id,
+            ))
+            if execution_cursor.rowcount != 1:
+                connection.rollback()
+                raise RuntimeError("Execution failure state could not be persisted")
+
+        task_cursor = connection.execute("""
+            UPDATE tasks SET status = 'failed', updated_at = ?
+            WHERE id = ? AND status = 'in_progress'
+        """, (updated_at, task_id))
+        if task_cursor.rowcount != 1:
+            connection.rollback()
+            raise RuntimeError("Task failure state could not be persisted")
+
+        plan_cursor = connection.execute("""
+            UPDATE task_plans SET status = 'failed', updated_at = ?
+            WHERE task_id = ? AND status = 'executing'
+        """, (updated_at, task_id))
+        if plan_cursor.rowcount != 1:
+            connection.rollback()
+            raise RuntimeError("Plan failure state could not be persisted")
+
+        revision_cursor = connection.execute("""
+            UPDATE task_plan_revisions
+            SET status = 'failed', updated_at = ?,
+                failure_category = ?, failure_code = ?
+            WHERE plan_id = (
+                SELECT active_plan_id FROM task_plans WHERE task_id = ?
+            ) AND status = 'executing'
+        """, (updated_at, failure_category, failure_code, task_id))
+        if revision_cursor.rowcount != 1:
+            connection.rollback()
+            raise RuntimeError("Active plan revision failure state could not be persisted")
+
+        connection.commit()
+        return True
 
 
 def get_execution(execution_id):

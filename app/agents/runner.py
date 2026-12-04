@@ -6,6 +6,11 @@ from datetime import datetime, timezone
 from app.agents.registry import get_agent
 from app.providers.factory import get_provider
 from app.memory.storage import create_execution, finish_execution
+from app.agents.errors import (
+    ConfigurationFailure,
+    ExecutionFailure,
+    PersistenceFailure,
+)
 
 
 INSTRUCTIONS_DIR = Path(__file__).parent / "instructions"
@@ -26,25 +31,46 @@ def run_agent(
     task: str,
     task_id: int | None = None,
     plan_id: int | None = None,
+    orchestration: bool = False,
 ):
-    agent = get_agent(agent_id)
+    try:
+        agent = get_agent(agent_id)
+    except Exception as error:
+        raise ExecutionFailure(
+            "Agent registry lookup failed unexpectedly.", stage="agent_resolution",
+            code="AGENT_UNEXPECTED_ERROR",
+        ) from error
 
     if not agent:
-        raise ValueError("Agent not found")
+        raise ConfigurationFailure(
+            "Requested agent is not registered.", stage="agent_resolution",
+            code="AGENT_NOT_REGISTERED",
+        )
 
     instruction_file = AGENT_INSTRUCTION_FILES.get(agent_id)
 
     if not instruction_file:
-        raise ValueError("Instruction file not configured")
+        raise ConfigurationFailure(
+            "Agent instructions are not configured.", stage="instruction_resolution",
+            code="INSTRUCTION_NOT_CONFIGURED",
+        )
 
     instruction_path = INSTRUCTIONS_DIR / instruction_file
 
-    if not instruction_path.exists():
-        raise FileNotFoundError("Agent instructions not found")
-
-    instructions = instruction_path.read_text(
-        encoding="utf-8"
-    )
+    try:
+        if not instruction_path.exists():
+            raise ConfigurationFailure(
+                "Agent instruction file is unavailable.", stage="instruction_read",
+                code="INSTRUCTION_UNAVAILABLE",
+            )
+        instructions = instruction_path.read_text(encoding="utf-8")
+    except ConfigurationFailure:
+        raise
+    except OSError as error:
+        raise ConfigurationFailure(
+            "Agent instruction file is unavailable.", stage="instruction_read",
+            code="INSTRUCTION_UNAVAILABLE",
+        ) from error
 
     provider_name = os.getenv(
         "AI_PROVIDER",
@@ -57,16 +83,30 @@ def run_agent(
         else "mock-v1"
     )
 
-    provider = get_provider()
+    try:
+        provider = get_provider()
+    except ExecutionFailure:
+        raise
+    except Exception as error:
+        raise ConfigurationFailure(
+            "AI provider configuration is invalid.", stage="provider_resolution",
+            code="PROVIDER_CONFIGURATION_INVALID",
+        ) from error
 
     # Create execution history before running the agent
-    execution_id = create_execution(
-        task_id=task_id,
-        agent_id=agent_id,
-        input_data=task,
-        started_at=get_timestamp(),
-        plan_id=plan_id,
-    )
+    try:
+        execution_id = create_execution(
+            task_id=task_id,
+            agent_id=agent_id,
+            input_data=task,
+            started_at=get_timestamp(),
+            plan_id=plan_id,
+        )
+    except Exception as error:
+        raise PersistenceFailure(
+            "Execution could not be created.", stage="execution_create",
+            code="EXECUTION_CREATE_FAILED",
+        ) from error
 
     try:
         response = provider(
@@ -76,33 +116,70 @@ def run_agent(
             agent_id=agent_id,
             model=model
         )
+    except Exception as error:
+        if isinstance(error, ExecutionFailure):
+            failure = error
+            failure.execution_id = execution_id
+        else:
+            failure = ExecutionFailure(
+                "Agent execution failed unexpectedly.",
+                stage="agent_execution", execution_id=execution_id,
+                code="AGENT_UNEXPECTED_ERROR",
+            )
+            failure.__cause__ = error
 
-        finish_execution(
+        if orchestration:
+            raise failure from error
+
+        try:
+            persisted = finish_execution(
+                execution_id=execution_id,
+                status="failed",
+                output=None,
+                error=failure.safe_message,
+                finished_at=get_timestamp(),
+                failure_category=failure.category,
+                failure_code=failure.code,
+            )
+            if not persisted:
+                raise RuntimeError("Execution was not in a finalizable state")
+        except Exception as persistence_error:
+            persistence_failure = PersistenceFailure(
+                "Execution failure could not be persisted.",
+                stage="execution_failure_persist", execution_id=execution_id,
+                code="EXECUTION_FINISH_FAILED",
+            )
+            persistence_failure.original_failure = error
+            raise persistence_failure from persistence_error
+        raise failure from error
+
+    try:
+        persisted = finish_execution(
             execution_id=execution_id,
             status="completed",
             output=str(response),
             error=None,
             finished_at=get_timestamp()
         )
-
-        return {
-            "agent_id": agent_id,
-            "agent_name": agent["name"],
-            "provider": provider_name,
-            "model": model,
-            "mode": "simulation" if provider_name == "mock" else "live",
-            "status": "completed",
-            "response": response
-        }
-
     except Exception as error:
-
-        finish_execution(
-            execution_id=execution_id,
-            status="failed",
-            output=None,
-            error=str(error),
-            finished_at=get_timestamp()
+        raise PersistenceFailure(
+            "Execution completion could not be persisted.",
+            stage="execution_finish", execution_id=execution_id,
+            code="EXECUTION_FINISH_FAILED",
+        ) from error
+    if not persisted:
+        raise PersistenceFailure(
+            "Execution completion could not be confirmed.",
+            stage="execution_finish", execution_id=execution_id,
+            code="EXECUTION_FINISH_FAILED",
         )
 
-        raise
+    return {
+        "agent_id": agent_id,
+        "agent_name": agent["name"],
+        "provider": provider_name,
+        "model": model,
+        "mode": "simulation" if provider_name == "mock" else "live",
+        "status": "completed",
+        "response": response
+    }

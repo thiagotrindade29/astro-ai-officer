@@ -12,6 +12,7 @@ from app.core.orchestrator import (
     orchestrate_task,
     update_task_in_office,
 )
+from app.agents.errors import ExecutionFailure
 from app.core.dashboard import (
     get_dashboard_activity,
     get_dashboard_agents,
@@ -214,6 +215,8 @@ def orchestrate_task_endpoint(task_id: int):
             status_code=502,
             detail={
                 "code": "agent_execution_failed",
+                "failure_category": error.category,
+                "failure_code": error.code,
                 "message": error.message,
                 "failed_agent": error.agent_id,
                 "completed_executions": error.completed_executions,
@@ -225,6 +228,8 @@ def orchestrate_task_endpoint(task_id: int):
             status_code=500,
             detail={
                 "code": "task_status_persistence_failed",
+                "failure_category": error.category,
+                "failure_code": error.code,
                 "message": str(error),
             },
         )
@@ -288,6 +293,17 @@ def execute_agent(
         raise HTTPException(
             status_code=500,
             detail=str(error),
+        )
+
+    except ExecutionFailure as error:
+        legacy_status = 404 if error.code in {
+            "AGENT_NOT_REGISTERED",
+            "INSTRUCTION_NOT_CONFIGURED",
+            "PROVIDER_UNSUPPORTED",
+        } else 502
+        raise HTTPException(
+            status_code=legacy_status,
+            detail=error.safe_message,
         )
 
     except Exception as error:

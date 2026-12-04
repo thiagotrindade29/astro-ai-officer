@@ -15,7 +15,9 @@ from unittest.mock import patch
 # the mock provider. Keep this test module runnable in minimal local installs.
 try:
     import openai  # noqa: F401
+    OPENAI_SDK_AVAILABLE = True
 except ModuleNotFoundError:
+    OPENAI_SDK_AVAILABLE = False
     openai_stub = types.ModuleType("openai")
     openai_stub.OpenAI = object
     sys.modules["openai"] = openai_stub
@@ -23,6 +25,17 @@ except ModuleNotFoundError:
 from app.core import orchestrator
 from app.core.planner import create_execution_plan
 from app.memory import storage
+from app.agents import runner
+from app.agents.errors import (
+    ConfigurationFailure,
+    ExecutionFailure,
+    PersistenceFailure,
+    ProviderConfigurationFailure,
+    ProviderRequestFailure,
+    ProviderTimeoutFailure,
+    ProviderUnavailableFailure,
+)
+from app.providers import openai_provider
 
 
 def make_task(title, description=""):
@@ -60,6 +73,121 @@ class PlannerSelectionTests(unittest.TestCase):
         self.assertIn("fallback", plan["reasoning_summary"])
 
 
+class RunnerFailureContractTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.original_db_path = storage.DB_PATH
+        storage.DB_PATH = Path(self.temp_dir.name) / "office.db"
+        storage.initialize_database()
+
+    def tearDown(self):
+        storage.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def invoke_runner(self, provider, *, finish=None, create=None):
+        with patch.object(runner, "get_agent", return_value={"name": "QA Engineer"}), \
+             patch.object(runner, "get_provider", return_value=provider), \
+             patch.object(runner, "create_execution", create or storage.create_execution), \
+             patch.object(runner, "finish_execution", finish or storage.finish_execution):
+            return runner.run_agent("qa_engineer", "validate", task_id=None)
+
+    def test_success_requires_confirmed_execution_persistence(self):
+        result = self.invoke_runner(lambda **_: "validated")
+        self.assertEqual(result["status"], "completed")
+        execution = storage.get_executions()[0]
+        self.assertEqual(execution["status"], "completed")
+        self.assertIsNone(execution["failure_category"])
+
+    def test_invalid_provider_is_typed_configuration_failure_before_execution(self):
+        with patch.dict("os.environ", {"AI_PROVIDER": "unknown"}), \
+             patch.object(runner, "get_agent", return_value={"name": "QA Engineer"}):
+            with self.assertRaises(ProviderConfigurationFailure) as raised:
+                runner.run_agent("qa_engineer", "validate")
+        self.assertEqual(raised.exception.code, "PROVIDER_UNSUPPORTED")
+        self.assertEqual(storage.get_executions(), [])
+
+    def test_missing_provider_credentials_are_configuration_failure(self):
+        with patch.dict("os.environ", {"OPENAI_API_KEY": ""}):
+            with self.assertRaises(ConfigurationFailure) as raised:
+                openai_provider.generate_response("QA", "instructions", "task", "qa", "model")
+        self.assertEqual(raised.exception.code, "PROVIDER_CREDENTIALS_MISSING")
+
+    def test_openai_typed_errors_are_classified_without_message_matching(self):
+        if not OPENAI_SDK_AVAILABLE:
+            self.skipTest("OpenAI SDK is not installed in this Python environment")
+
+        import httpx
+        from openai import APITimeoutError, APIConnectionError, APIStatusError
+
+        self.assertTrue(issubclass(APITimeoutError, APIConnectionError))
+        request = httpx.Request("POST", "https://api.openai.com/v1/responses")
+        cases = (
+            (APITimeoutError(request=request), ProviderTimeoutFailure, "PROVIDER_TIMEOUT"),
+            (APIConnectionError(request=request), ProviderUnavailableFailure,
+             "PROVIDER_COMMUNICATION_ERROR"),
+            (APIStatusError(
+                "server error", response=httpx.Response(503, request=request), body=None
+            ), ProviderRequestFailure, "PROVIDER_REQUEST_REJECTED"),
+        )
+        for sdk_error, expected_failure, expected_code in cases:
+            with self.subTest(expected_code=expected_code):
+                client = types.SimpleNamespace(
+                    responses=types.SimpleNamespace(
+                        create=lambda _error=sdk_error, **_: (_ for _ in ()).throw(_error)
+                    )
+                )
+                with patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}), \
+                     patch.object(openai_provider, "OpenAI", return_value=client):
+                    with self.assertRaises(expected_failure) as raised:
+                        openai_provider.generate_response("QA", "instructions", "task", "qa", "model")
+                self.assertEqual(raised.exception.code, expected_code)
+
+    def test_provider_timeout_and_unavailability_keep_typed_categories(self):
+        for failure_type, expected_code in (
+            (ProviderTimeoutFailure, "PROVIDER_TIMEOUT"),
+            (ProviderUnavailableFailure, "PROVIDER_COMMUNICATION_ERROR"),
+        ):
+            with self.subTest(code=expected_code):
+                with self.assertRaises(failure_type) as raised:
+                    self.invoke_runner(
+                        lambda **_: (_ for _ in ()).throw(
+                            failure_type("safe provider failure", stage="provider_request")
+                        )
+                    )
+                self.assertEqual(raised.exception.code, expected_code)
+                execution = storage.get_executions()[0]
+                self.assertEqual(execution["failure_category"], "provider")
+                self.assertEqual(execution["failure_code"], expected_code)
+                self.assertEqual(execution["error"], "safe provider failure")
+
+    def test_unexpected_failure_is_sanitized_and_persisted(self):
+        with self.assertRaises(ExecutionFailure) as raised:
+            self.invoke_runner(lambda **_: (_ for _ in ()).throw(RuntimeError("secret token")))
+        self.assertEqual(raised.exception.code, "AGENT_UNEXPECTED_ERROR")
+        execution = storage.get_executions()[0]
+        self.assertEqual(execution["failure_category"], "agent_execution")
+        self.assertNotIn("secret token", execution["error"])
+
+    def test_execution_creation_failure_is_typed(self):
+        with self.assertRaises(PersistenceFailure) as raised:
+            self.invoke_runner(
+                lambda **_: "ok",
+                create=lambda **_: (_ for _ in ()).throw(OSError("disk failed")),
+            )
+        self.assertEqual(raised.exception.code, "EXECUTION_CREATE_FAILED")
+        self.assertEqual(storage.get_executions(), [])
+
+    def test_execution_finish_exception_or_false_never_reports_success(self):
+        for finish in (
+            lambda **_: (_ for _ in ()).throw(OSError("database error")),
+            lambda **_: False,
+        ):
+            with self.subTest(finish=finish):
+                with self.assertRaises(PersistenceFailure) as raised:
+                    self.invoke_runner(lambda **_: "ok", finish=finish)
+                self.assertEqual(raised.exception.code, "EXECUTION_FINISH_FAILED")
+
+
 class OrchestratorPlanningTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -81,7 +209,9 @@ class OrchestratorPlanningTests(unittest.TestCase):
             title, description, datetime.now(timezone.utc).isoformat()
         )
 
-    def recording_runner(self, agent_id, task, task_id=None, plan_id=None):
+    def recording_runner(
+        self, agent_id, task, task_id=None, plan_id=None, orchestration=False
+    ):
         with self.call_lock:
             self.calls.append((agent_id, task, task_id, plan_id))
             self.observed_plan_statuses.append(storage.get_task_plan(task_id)["status"])
@@ -93,11 +223,10 @@ class OrchestratorPlanningTests(unittest.TestCase):
             task_id, agent_id, task, now, plan_id=plan_id
         )
         if agent_id == self.fail_agent:
-            storage.finish_execution(
-                execution_id, "failed", None, "simulated failure",
-                datetime.now(timezone.utc).isoformat(),
+            raise ExecutionFailure(
+                "simulated failure", stage="agent_execution",
+                execution_id=execution_id, code="AGENT_UNEXPECTED_ERROR",
             )
-            raise RuntimeError("simulated failure")
 
         output = f"output from {agent_id}"
         storage.finish_execution(
@@ -173,10 +302,141 @@ class OrchestratorPlanningTests(unittest.TestCase):
         self.assertEqual([call[0] for call in self.calls], ["software_engineer", "qa_engineer"])
         self.assertEqual(storage.get_task(task_id)["status"], "failed")
         self.assertEqual(storage.get_task_plan(task_id)["status"], "failed")
+        self.assertEqual(storage.get_task_plan_revisions(task_id)[0]["status"], "failed")
         self.assertEqual(raised.exception.plan["status"], "failed")
         self.assertTrue(all(status == "executing" for status in self.observed_plan_statuses))
         rows = list(reversed(storage.get_executions(task_id=task_id)))
         self.assertEqual([row["status"] for row in rows], ["completed", "failed"])
+        failed = rows[-1]
+        self.assertEqual(failed["failure_category"], "agent_execution")
+        self.assertEqual(failed["failure_code"], "AGENT_UNEXPECTED_ERROR")
+
+    def test_provider_failure_is_persisted_atomically_with_task_and_plan(self):
+        task_id = self.create_pending_task("Implement the API")
+        self.fail_agent = "software_engineer"
+
+        def provider_failure(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+            now = datetime.now(timezone.utc).isoformat()
+            execution_id = storage.create_execution(
+                task_id, agent_id, task, now, plan_id=plan_id
+            )
+            raise ProviderUnavailableFailure(
+                "Provider could not be reached.", stage="provider_request",
+                execution_id=execution_id,
+            )
+
+        with patch.object(orchestrator, "run_agent", provider_failure):
+            with self.assertRaises(orchestrator.AgentExecutionFailure) as raised:
+                orchestrator.orchestrate_task(task_id)
+
+        self.assertEqual(raised.exception.category, "provider")
+        self.assertEqual(raised.exception.code, "PROVIDER_COMMUNICATION_ERROR")
+        self.assertEqual(storage.get_task(task_id)["status"], "failed")
+        self.assertEqual(storage.get_task_plan(task_id)["status"], "failed")
+        execution = storage.get_executions(task_id=task_id)[0]
+        self.assertEqual(execution["status"], "failed")
+        self.assertEqual(execution["failure_category"], "provider")
+
+    def test_pre_execution_configuration_failure_is_recorded_on_plan(self):
+        task_id = self.create_pending_task("Implement the API")
+        first = storage.save_task_plan(
+            task_id, "Old objective", [{"agent_id": "ui_ux_designer"}],
+            ["ui_ux_designer"], "First revision", "2026-01-01T00:00:00+00:00",
+        )
+        active_before = storage.save_task_plan(
+            task_id, "Active objective", [{"agent_id": "software_engineer"}],
+            ["software_engineer"], "Second revision", "2026-01-02T00:00:00+00:00",
+        )
+        old_revision_before = storage.get_task_plan_revisions(task_id)[0]
+        revision_count_before = len(storage.get_task_plan_revisions(task_id))
+        self.assertNotEqual(first["plan_id"], active_before["plan_id"])
+
+        def invalid_config(*_, **__):
+            raise ProviderConfigurationFailure(
+                "The configured AI provider is not supported.",
+                stage="provider_resolution", code="PROVIDER_UNSUPPORTED",
+            )
+
+        with patch.object(orchestrator, "run_agent", invalid_config):
+            with self.assertRaises(orchestrator.AgentExecutionFailure) as raised:
+                orchestrator.orchestrate_task(task_id)
+
+        self.assertEqual(raised.exception.category, "configuration")
+        self.assertEqual(storage.get_task(task_id)["status"], "failed")
+        self.assertEqual(storage.get_task_plan(task_id)["status"], "failed")
+        self.assertEqual(storage.get_task_plan(task_id)["failure_category"], "configuration")
+        self.assertEqual(storage.get_task_plan(task_id)["failure_code"], "PROVIDER_UNSUPPORTED")
+        revisions_after = storage.get_task_plan_revisions(task_id)
+        self.assertEqual(len(revisions_after), revision_count_before)
+        self.assertEqual(revisions_after[0], old_revision_before)
+        self.assertEqual(revisions_after[1]["plan_id"], active_before["plan_id"])
+        self.assertEqual(revisions_after[1]["status"], "failed")
+        self.assertEqual(revisions_after[1]["failure_category"], "configuration")
+        self.assertEqual(revisions_after[1]["failure_code"], "PROVIDER_UNSUPPORTED")
+        self.assertEqual(storage.get_executions(task_id=task_id), [])
+
+    def test_failure_transaction_rolls_back_execution_task_plan_and_revision(self):
+        task_id = self.create_pending_task("Implement the API")
+        plan = storage.save_task_plan(
+            task_id, "Objective", [{"agent_id": "software_engineer"}],
+            ["software_engineer"], "Summary", "2026-01-01T00:00:00+00:00",
+        )
+        claimed, _ = storage.claim_task_and_start_plan(
+            task_id, "2026-01-02T00:00:00+00:00"
+        )
+        self.assertTrue(claimed)
+        execution_id = storage.create_execution(
+            task_id, "software_engineer", "input", "2026-01-02T00:00:01+00:00",
+            plan_id=plan["plan_id"],
+        )
+        before = {
+            "execution": storage.get_execution(execution_id),
+            "task": storage.get_task(task_id),
+            "plan": storage.get_task_plan(task_id),
+            "revisions": storage.get_task_plan_revisions(task_id),
+        }
+
+        with storage.get_connection() as connection:
+            connection.execute(f"""
+                CREATE TRIGGER reject_active_revision_failure
+                BEFORE UPDATE ON task_plan_revisions
+                WHEN OLD.plan_id = {plan['plan_id']}
+                BEGIN
+                    SELECT RAISE(ABORT, 'forced revision update failure');
+                END;
+            """)
+            connection.commit()
+
+        with self.assertRaises(sqlite3.IntegrityError):
+            storage.fail_execution_and_task_plan(
+                task_id=task_id,
+                execution_id=execution_id,
+                failure_category="provider",
+                failure_code="PROVIDER_COMMUNICATION_ERROR",
+                error="Provider could not be reached.",
+                updated_at="2026-01-02T00:00:02+00:00",
+            )
+
+        self.assertEqual(storage.get_execution(execution_id), before["execution"])
+        self.assertEqual(storage.get_task(task_id), before["task"])
+        self.assertEqual(storage.get_task_plan(task_id), before["plan"])
+        self.assertEqual(storage.get_task_plan_revisions(task_id), before["revisions"])
+
+    def test_execution_finish_failure_ends_orchestration_without_false_success(self):
+        task_id = self.create_pending_task("Implement the API")
+        with patch.object(runner, "get_agent", return_value={"name": "Engineer"}), \
+             patch.object(runner, "get_provider", return_value=lambda **_: "done"), \
+             patch.object(runner, "finish_execution", return_value=False):
+            with self.assertRaises(orchestrator.AgentExecutionFailure) as raised:
+                orchestrator.orchestrate_task(task_id)
+
+        self.assertEqual(raised.exception.category, "persistence")
+        self.assertEqual(raised.exception.code, "EXECUTION_FINISH_FAILED")
+        self.assertEqual(storage.get_task(task_id)["status"], "failed")
+        self.assertEqual(storage.get_task_plan(task_id)["status"], "failed")
+        execution = storage.get_executions(task_id=task_id)[0]
+        self.assertEqual(execution["status"], "failed")
+        self.assertEqual(execution["failure_category"], "persistence")
 
     def test_plan_retrieval_and_missing_task_or_plan(self):
         task_id = self.create_pending_task("Design a UI")
@@ -209,12 +469,13 @@ class OrchestratorPlanningTests(unittest.TestCase):
         task_id = self.create_pending_task("Implement the API")
         self.fail_agent = "software_engineer"
         with patch.object(orchestrator, "run_agent", self.recording_runner), patch.object(
-            orchestrator, "transition_task_and_plan_status", side_effect=RuntimeError("database unavailable")
+            orchestrator, "fail_execution_and_task_plan", side_effect=RuntimeError("database unavailable")
         ):
-            with self.assertRaises(orchestrator.TaskStatusPersistenceError):
+            with self.assertRaises(orchestrator.TaskStatusPersistenceError) as raised:
                 orchestrator.orchestrate_task(task_id)
         self.assertEqual(storage.get_task(task_id)["status"], "in_progress")
         self.assertEqual(storage.get_task_plan(task_id)["status"], "executing")
+        self.assertTrue(raised.exception.original_failure)
 
     def test_concurrent_claim_runs_one_plan(self):
         task_id = self.create_pending_task("Implement the API")
@@ -337,6 +598,16 @@ class OrchestratorPlanningTests(unittest.TestCase):
             self.assertIsNone(storage.get_execution(31)["plan_id"])
             with storage.get_connection() as migrated:
                 self.assertEqual(migrated.execute("PRAGMA foreign_key_check").fetchall(), [])
+                execution_columns = {
+                    row[1] for row in migrated.execute("PRAGMA table_info(agent_executions)")
+                }
+                self.assertIn("failure_category", execution_columns)
+                self.assertIn("failure_code", execution_columns)
+                revision_columns = {
+                    row[1] for row in migrated.execute("PRAGMA table_info(task_plan_revisions)")
+                }
+                self.assertIn("failure_category", revision_columns)
+                self.assertIn("failure_code", revision_columns)
         finally:
             storage.DB_PATH = current_db_path
 

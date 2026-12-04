@@ -3,6 +3,7 @@ import os
 
 from app.providers import mock_provider
 from app.providers import openai_provider
+from app.agents.errors import ProviderConfigurationFailure
 
 
 def get_provider():
@@ -17,6 +18,8 @@ def get_provider():
     if provider_name == "openai":
         return openai_provider.generate_response
 
-    raise ValueError(
-        f"Unsupported AI provider: {provider_name}"
+    raise ProviderConfigurationFailure(
+        "The configured AI provider is not supported.",
+        stage="provider_resolution",
+        code="PROVIDER_UNSUPPORTED",
     )

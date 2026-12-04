@@ -6,9 +6,11 @@ from app.memory.storage import (
     create_task,
     get_task,
     save_task_plan,
+    fail_execution_and_task_plan,
     transition_task_and_plan_status,
 )
 from app.agents.runner import run_agent
+from app.agents.errors import ExecutionFailure
 from app.core.planner import create_execution_plan
 
 
@@ -23,15 +25,26 @@ class TaskNotEligibleError(Exception):
 
 
 class TaskStatusPersistenceError(Exception):
-    pass
+    def __init__(
+        self, message, original_failure=None, code="TASK_STATUS_UPDATE_FAILED"
+    ):
+        self.original_failure = original_failure
+        self.category = "persistence"
+        self.code = code
+        super().__init__(message)
 
 
 class AgentExecutionFailure(Exception):
-    def __init__(self, agent_id, message, completed_executions, plan):
+    def __init__(
+        self, agent_id, message, completed_executions, plan,
+        category="agent_execution", code="AGENT_UNEXPECTED_ERROR",
+    ):
         self.agent_id = agent_id
         self.message = message
         self.completed_executions = completed_executions
         self.plan = plan
+        self.category = category
+        self.code = code
         super().__init__(message)
 
 
@@ -85,7 +98,7 @@ def orchestrate_task(task_id):
         )
     except Exception as error:
         raise TaskStatusPersistenceError(
-            f"Task plan could not be persisted: {error}"
+            "Task plan could not be persisted.", code="PLAN_PERSIST_FAILED"
         ) from error
 
     if persisted_plan is None:
@@ -107,7 +120,8 @@ def orchestrate_task(task_id):
         claimed, current_task = claim_task_and_start_plan(task_id, now)
     except Exception as error:
         raise TaskStatusPersistenceError(
-            f"Task and plan could not be started consistently: {error}"
+            "Task and plan could not be started consistently.",
+            code="TASK_PLAN_START_FAILED",
         ) from error
     if not claimed:
         if current_task is None:
@@ -130,6 +144,7 @@ def orchestrate_task(task_id):
                 ),
                 task_id=task_id,
                 plan_id=plan["plan_id"],
+                orchestration=True,
             )
             executions.append({
                 "agent_id": result["agent_id"],
@@ -140,21 +155,36 @@ def orchestrate_task(task_id):
                 "response": result["response"],
             })
         except Exception as error:
-            failure = AgentExecutionFailure(agent_id, str(error), executions, plan)
+            if isinstance(error, ExecutionFailure):
+                category = error.category
+                code = error.code
+                message = error.safe_message
+                execution_id = error.execution_id
+            else:
+                category = "agent_execution"
+                code = "AGENT_UNEXPECTED_ERROR"
+                message = "Agent execution failed unexpectedly."
+                execution_id = None
+            failure = AgentExecutionFailure(
+                agent_id, message, executions, plan, category=category, code=code
+            )
             try:
                 failed_at = datetime.now(timezone.utc).isoformat()
-                updated = transition_task_and_plan_status(
-                    task_id, "failed",
-                    failed_at,
+                fail_execution_and_task_plan(
+                    task_id=task_id,
+                    execution_id=execution_id,
+                    failure_category=category,
+                    failure_code=code,
+                    error=message,
+                    updated_at=failed_at,
                 )
             except Exception as persistence_error:
-                raise TaskStatusPersistenceError(
-                    f"Agent '{agent_id}' failed and Task failure status could not be persisted: {persistence_error}"
-                ) from persistence_error
-            if not updated:
-                raise TaskStatusPersistenceError(
-                    f"Agent '{agent_id}' failed, but Task status was not in_progress and could not be set to failed"
-                ) from failure
+                persistence_failure = TaskStatusPersistenceError(
+                    f"Agent '{agent_id}' failed and terminal failure state could not be persisted.",
+                    original_failure=error,
+                    code="TERMINAL_FAILURE_PERSIST_FAILED",
+                )
+                raise persistence_failure from persistence_error
             plan["status"] = "failed"
             plan["updated_at"] = failed_at
             raise failure from error
@@ -164,11 +194,13 @@ def orchestrate_task(task_id):
         updated = transition_task_and_plan_status(task_id, "completed", completed_at)
     except Exception as error:
         raise TaskStatusPersistenceError(
-            f"All agents completed, but Task completion status could not be persisted: {error}"
+            "All agents completed, but Task completion status could not be persisted.",
+            code="TASK_COMPLETION_PERSIST_FAILED",
         ) from error
     if not updated:
         raise TaskStatusPersistenceError(
-            "All agents completed, but Task status was not in_progress and could not be set to completed"
+            "All agents completed, but Task status could not be set to completed.",
+            code="TASK_COMPLETION_PERSIST_FAILED",
         )
     plan["status"] = "completed"
     plan["updated_at"] = completed_at
