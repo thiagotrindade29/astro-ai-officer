@@ -55,7 +55,14 @@ def run_agent(
             code="INSTRUCTION_NOT_CONFIGURED",
         )
 
+    provider_name = os.getenv(
+        "AI_PROVIDER",
+        "mock"
+    ).lower()
+
     instruction_path = INSTRUCTIONS_DIR / instruction_file
+    if provider_name == "ollama":
+        instruction_path = INSTRUCTIONS_DIR / "ollama" / instruction_file
 
     try:
         if not instruction_path.exists():
@@ -71,11 +78,6 @@ def run_agent(
             "Agent instruction file is unavailable.", stage="instruction_read",
             code="INSTRUCTION_UNAVAILABLE",
         ) from error
-
-    provider_name = os.getenv(
-        "AI_PROVIDER",
-        "mock"
-    ).lower()
 
     model = (
         os.getenv("OPENAI_MODEL", "gpt-5.5")

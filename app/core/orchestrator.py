@@ -1,6 +1,7 @@
 
 from datetime import datetime, timezone
 import logging
+import os
 
 from app.memory.storage import (
     claim_task_and_start_plan,
@@ -61,6 +62,31 @@ ROLE_CONTEXTS = {
 
 
 def _orchestration_input(task, agent_id, responsibility, prior_executions):
+    if os.getenv("AI_PROVIDER", "mock").lower() == "ollama":
+        sections = [
+            f"Título: {task['title']}",
+            f"Descrição: {task['description']}",
+        ]
+        preferred_output = {
+            "software_engineer": "ui_ux_designer",
+            "qa_engineer": "software_engineer",
+        }.get(agent_id)
+        previous = next(
+            (item for item in reversed(prior_executions)
+             if item["agent_id"] == preferred_output),
+            None,
+        ) if preferred_output else None
+        if previous is None and preferred_output and prior_executions:
+            previous = prior_executions[-1]
+        if previous is not None:
+            labels = {
+                "ui_ux_designer": "Saída do designer",
+                "software_engineer": "Saída do engenheiro",
+            }
+            label = labels.get(previous["agent_id"], "Saída anterior")
+            sections.append(f"{label}:\n{previous['response']}")
+        return "\n\n".join(sections)
+
     sections = [
         f"TASK ID: {task['id']}",
         f"TASK TITLE: {task['title']}",
