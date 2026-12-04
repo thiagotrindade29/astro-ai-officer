@@ -338,6 +338,153 @@ class OrchestratorPlanningTests(unittest.TestCase):
                 check_quality.assert_not_called()
                 warning.assert_not_called()
 
+    def test_ollama_correction_is_disabled_by_default_and_without_warnings(self):
+        for enabled, warnings, count in ((False, ["MISSING_CODE_BLOCK"], 2),
+                                         (True, [], 2)):
+            with self.subTest(enabled=enabled, warnings=warnings):
+                self.calls = []
+                task_id = self.create_pending_task("Implement the backend API")
+                answers = iter(["original code", "qa output"])
+                def run(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+                    self.calls.append(agent_id)
+                    return {"agent_id": agent_id, "agent_name": agent_id,
+                            "provider": "ollama", "model": "test", "status": "completed",
+                            "response": next(answers)}
+                with patch.dict("os.environ", {"AI_PROVIDER": "ollama",
+                    "OLLAMA_CORRECTION_ENABLED": "true" if enabled else "false"}, clear=True), \
+                     patch.object(orchestrator, "run_agent", side_effect=run), \
+                     patch.object(orchestrator, "check_quality",
+                                  side_effect=lambda _a, _i, response: warnings if response == "original code" else []):
+                    orchestrator.orchestrate_task(task_id)
+                self.assertEqual(len(self.calls), count)
+                self.assertEqual(self.calls, ["software_engineer", "qa_engineer"])
+
+    def test_ollama_correction_adoption_and_discard_rules_and_single_call(self):
+        for corrected, expected in ((["MISSING_CODE_BLOCK"], "original code"),
+                                    ([], "corrected code"),
+                                    (["ECHOED_INPUT"], "corrected code"),
+                                    (["MISSING_CODE_BLOCK", "ECHOED_INPUT"], "original code")):
+            with self.subTest(corrected=corrected):
+                self.calls = []
+                task_id = self.create_pending_task("Implement the backend API")
+                answers = iter(["original code", "corrected code", "qa output"])
+                def run(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+                    self.calls.append((agent_id, task, orchestration))
+                    return {"agent_id": agent_id, "agent_name": agent_id,
+                            "provider": "ollama", "model": "test", "status": "completed",
+                            "response": next(answers), "execution_id": len(self.calls)}
+                def quality(_agent, _input, response):
+                    return (["MISSING_CODE_BLOCK", "ECHOED_INPUT"] if response == "original code"
+                            else corrected if response == "corrected code" else [])
+                with patch.dict("os.environ", {"AI_PROVIDER": "ollama",
+                    "OLLAMA_CORRECTION_ENABLED": "true"}, clear=True), \
+                     patch.object(orchestrator, "run_agent", side_effect=run), \
+                     patch.object(orchestrator, "check_quality", side_effect=quality), \
+                     patch.object(orchestrator.logger, "warning") as warning:
+                    result = orchestrator.orchestrate_task(task_id)
+                self.assertEqual(len(self.calls), 3)
+                self.assertFalse(self.calls[1][2])
+                self.assertIn(expected, self.calls[2][1])
+                self.assertEqual(result["executions"][0]["response"], expected)
+                if corrected == ["ECHOED_INPUT"]:
+                    self.assertEqual(result["executions"][0]["execution_id"], 2)
+                    warning.assert_any_call(
+                        "quality_check_warnings task_id=%s execution_id=%s agent_id=%s codes=%s",
+                        task_id, 2, "software_engineer", "ECHOED_INPUT",
+                    )
+                self.assertEqual(storage.get_task(task_id)["status"], "completed")
+
+    def test_correction_prompt_describes_all_engineer_warnings_in_portuguese(self):
+        prompt = orchestrator._correction_input(
+            {"title": "Cadastro", "description": "Criar formulário"},
+            "resposta anterior",
+            ["ECHOED_INPUT", "MISSING_CODE_BLOCK", "HTML_INPUT_WITHOUT_FORM",
+             "HTML_INPUT_WITHOUT_LABEL"],
+        )
+        for required in (
+            "Não repita o pedido",
+            "um único bloco de código completo",
+            "campos de e-mail, senha e texto dentro de um <form>",
+            "rótulo acessível",
+        ):
+            self.assertIn(required, prompt)
+        self.assertNotIn("Responda em português simples", prompt)
+
+    def test_html_correction_is_checked_against_original_engineer_input(self):
+        task_id = self.create_pending_task("Implement an API", "Add a customer form")
+        css = "\n".join(
+            f".panel-{index} {{ color: #123; padding: 12px; margin: 4px; }}"
+            for index in range(80)
+        )
+        original = (
+            "```html\n<style>\n" + css + "\n</style>\n"
+            "<body><input id=\"email\" type=\"email\">"
+            "<input id=\"password\" type=\"password\"></body>\n```"
+        )
+        corrected = (
+            "```html\n<style>\n" + css + "\n</style>\n"
+            "<body><form><label for=\"email\">E-mail</label>"
+            "<input id=\"email\" type=\"email\">"
+            "<label for=\"password\">Senha</label>"
+            "<input id=\"password\" type=\"password\"></form></body>\n```"
+        )
+        self.calls = []
+        answers = iter([original, corrected, "QA output"])
+
+        def run(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+            self.calls.append((agent_id, task, orchestration))
+            return {"agent_id": agent_id, "agent_name": agent_id,
+                    "provider": "ollama", "model": "test", "status": "completed",
+                    "response": next(answers), "execution_id": len(self.calls)}
+
+        with patch.dict("os.environ", {"AI_PROVIDER": "ollama",
+            "OLLAMA_CORRECTION_ENABLED": "true"}, clear=True), \
+             patch.object(orchestrator, "run_agent", side_effect=run):
+            result = orchestrator.orchestrate_task(task_id)
+
+        self.assertEqual(len(self.calls), 3)
+        self.assertEqual(result["executions"][0]["response"], corrected)
+        self.assertEqual(result["executions"][0]["execution_id"], 2)
+        self.assertIn(corrected, self.calls[2][1])
+
+    def test_failed_correction_is_failed_execution_and_does_not_fail_task_or_plan(self):
+        task_id = self.create_pending_task("Implement the backend API", "Build an API")
+        responses = iter(["original code", "qa output"])
+
+        def provider(**_kwargs):
+            value = next(responses)
+            if value == "original code":
+                return value
+            if value == "qa output":
+                return value
+            raise AssertionError("Unexpected provider call")
+
+        original_provider = provider
+        def selective_provider(**kwargs):
+            if "Resposta anterior do engenheiro" in kwargs["task"]:
+                raise ProviderRequestFailure("Provider rejected or could not complete the request.",
+                                              stage="provider_request")
+            return original_provider(**kwargs)
+
+        with patch.dict("os.environ", {"AI_PROVIDER": "ollama",
+            "OLLAMA_CORRECTION_ENABLED": "true"}, clear=True), \
+             patch.object(runner, "get_agent", side_effect=lambda agent: {"name": agent}), \
+             patch.object(runner, "get_provider", return_value=selective_provider), \
+             patch.object(orchestrator, "check_quality",
+                          side_effect=lambda _a, _i, response: ["MISSING_CODE_BLOCK"]
+                          if response == "original code" else []):
+            result = orchestrator.orchestrate_task(task_id)
+
+        executions = list(reversed(storage.get_executions(task_id=task_id)))
+        self.assertEqual([item["status"] for item in executions],
+                         ["completed", "failed", "completed"])
+        self.assertEqual(executions[0]["output"], "original code")
+        self.assertEqual(executions[1]["failure_code"], "PROVIDER_REQUEST_REJECTED")
+        self.assertEqual(executions[0]["plan_id"], executions[1]["plan_id"])
+        self.assertEqual(storage.get_task(task_id)["status"], "completed")
+        self.assertEqual(storage.get_task_plan(task_id)["status"], "completed")
+        self.assertEqual(result["executions"][0]["response"], "original code")
+
     def test_full_plan_executes_in_selected_order(self):
         task_id = self.create_pending_task("Design and implement the user interface")
         with patch.object(orchestrator, "run_agent", self.recording_runner):

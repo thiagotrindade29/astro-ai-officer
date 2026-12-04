@@ -15,3 +15,6 @@ in the Compose `env_file` configuration used by this project.
 Configure `OLLAMA_MODEL` (default `qwen2.5-coder:3b`), `OLLAMA_TIMEOUT`
 (seconds, default `600`), `OLLAMA_MAX_TOKENS` (default `1200`), and
 `OLLAMA_NUM_CTX` (default `8192`). Ollama does not require `OPENAI_API_KEY`.
+Set `OLLAMA_CORRECTION_ENABLED=true` to allow one correction call when the
+software engineer response has quality warnings. It defaults to `false` and
+only applies when `AI_PROVIDER=ollama`.

@@ -22,6 +22,55 @@ from app.core.quality_checks import check_quality
 logger = logging.getLogger(__name__)
 
 
+def _ollama_correction_enabled():
+    return os.getenv("OLLAMA_CORRECTION_ENABLED", "false").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
+
+def _correction_input(task, previous_response, warning_codes):
+    descriptions = {
+        "ECHOED_INPUT": "Não repita o pedido; apresente a implementação solicitada.",
+        "MISSING_CODE_BLOCK": "Entregue o código dentro de um único bloco de código completo.",
+        "HTML_INPUT_WITHOUT_FORM": "Coloque os campos de e-mail, senha e texto dentro de um <form>.",
+        "HTML_INPUT_WITHOUT_LABEL": "Associe cada campo visível a um rótulo acessível.",
+    }
+    problems = "\n".join(
+        f"- {descriptions[code]}" for code in warning_codes if code in descriptions
+    )
+    return (
+        f"Título: {task['title']}\n\n"
+        f"Descrição: {task['description']}\n\n"
+        f"Resposta anterior do engenheiro:\n{previous_response}\n\n"
+        f"Problemas encontrados:\n{problems}\n\n"
+        "Corrija os problemas e devolva o código completo dentro de um único bloco de código."
+    )
+
+
+def _execution_id_for_result(task_id, result):
+    execution_id = result.get("execution_id")
+    if execution_id is not None:
+        return execution_id
+    matching = next(
+        (item for item in get_executions(task_id=task_id)
+         if item["agent_id"] == result["agent_id"]),
+        None,
+    )
+    return matching["id"] if matching else "none"
+
+
+def _log_correction(task_id, execution_id, outcome, before, after):
+    try:
+        logger.warning(
+            "ollama_correction task_id=%s execution_id=%s result=%s "
+            "codes_before=%s codes_after=%s",
+            task_id, execution_id, outcome,
+            ",".join(before), ",".join(after),
+        )
+    except Exception:
+        pass
+
+
 class TaskNotFoundError(Exception):
     pass
 
@@ -185,20 +234,58 @@ def _orchestrate_task(task_id):
                     warning_codes = check_quality(
                         agent_id, agent_input, result["response"],
                     )
-                    if warning_codes:
-                        execution_id = result.get("execution_id")
-                        if execution_id is None:
-                            matching_execution = next(
-                                (item for item in get_executions(task_id=task_id)
-                                 if item["agent_id"] == agent_id),
-                                None,
+                    if (
+                        agent_id == "software_engineer"
+                        and warning_codes
+                        and _ollama_correction_enabled()
+                    ):
+                        before_codes = list(warning_codes)
+                        correction_id = "none"
+                        after_codes = []
+                        try:
+                            correction_prompt = _correction_input(
+                                current_task, result["response"], before_codes,
                             )
-                            execution_id = matching_execution["id"] if matching_execution else None
+                            correction = run_agent(
+                                agent_id="software_engineer",
+                                task=correction_prompt,
+                                task_id=task_id,
+                                plan_id=plan["plan_id"],
+                                orchestration=False,
+                            )
+                            correction_id = _execution_id_for_result(task_id, correction)
+                            after_codes = check_quality(
+                                "software_engineer",
+                                agent_input,
+                                correction["response"],
+                            )
+                            if (
+                                "MISSING_CODE_BLOCK" not in after_codes
+                                and len(after_codes) < len(before_codes)
+                                and set(after_codes).issubset(before_codes)
+                            ):
+                                result = {
+                                    **result,
+                                    "response": correction["response"],
+                                    "execution_id": correction_id,
+                                }
+                                warning_codes = after_codes
+                                outcome = "adotada"
+                            else:
+                                outcome = "descartada"
+                        except Exception as correction_error:
+                            correction_id = getattr(correction_error, "execution_id", None) or correction_id
+                            outcome = "falhou"
+                        _log_correction(
+                            task_id, correction_id, outcome, before_codes, after_codes,
+                        )
+                    if warning_codes:
+                        execution_id = _execution_id_for_result(task_id, result)
                         logger.warning(
                             "quality_check_warnings task_id=%s execution_id=%s "
                             "agent_id=%s codes=%s",
                             task_id,
-                            execution_id if execution_id is not None else "none",
+                            execution_id,
                             agent_id,
                             ",".join(warning_codes),
                         )
@@ -212,6 +299,7 @@ def _orchestrate_task(task_id):
                 "model": result["model"],
                 "status": result["status"],
                 "response": result["response"],
+                "execution_id": result.get("execution_id"),
             })
         except Exception as error:
             if isinstance(error, ExecutionFailure):

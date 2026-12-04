@@ -185,5 +185,6 @@ def run_agent(
         "model": model,
         "mode": "simulation" if provider_name == "mock" else "live",
         "status": "completed",
-        "response": response
+        "response": response,
+        "execution_id": execution_id,
     }
