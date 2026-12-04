@@ -11,7 +11,7 @@ def decide(category, code):
 
     This is a recommendation only; it does not perform retries or other actions.
     """
-    if category == "persistence" and code == "EXECUTION_PERSISTENCE_FAILED":
+    if category == "persistence":
         return STOP, "Persistence failed; state may be unreliable."
 
     if category == "provider":

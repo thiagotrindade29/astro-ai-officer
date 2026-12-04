@@ -337,6 +337,106 @@ class OrchestratorPlanningTests(unittest.TestCase):
         self.assertEqual(execution["status"], "failed")
         self.assertEqual(execution["failure_category"], "provider")
 
+    def test_timeout_logs_retry_recommendation_without_retrying_agent(self):
+        task_id = self.create_pending_task("Implement the API")
+
+        def timeout(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+            now = datetime.now(timezone.utc).isoformat()
+            execution_id = storage.create_execution(
+                task_id, agent_id, task, now, plan_id=plan_id
+            )
+            raise ProviderTimeoutFailure(
+                "private timeout detail", stage="provider_request",
+                execution_id=execution_id,
+            )
+
+        with patch.object(orchestrator, "run_agent", timeout), \
+             self.assertLogs(orchestrator.__name__, level="WARNING") as captured:
+            with self.assertRaises(orchestrator.AgentExecutionFailure):
+                orchestrator.orchestrate_task(task_id)
+
+        self.assertEqual(len(storage.get_executions(task_id=task_id)), 1)
+        self.assertEqual(len(captured.output), 1)
+        self.assertIn("decision=RETRY_ELIGIBLE", captured.output[0])
+        self.assertIn("code=PROVIDER_TIMEOUT", captured.output[0])
+        self.assertIn(
+            f"execution_id={storage.get_executions(task_id=task_id)[0]['id']}",
+            captured.output[0],
+        )
+        self.assertNotIn("private timeout detail", captured.output[0])
+
+    def test_pre_execution_configuration_failure_logs_needs_human(self):
+        task_id = self.create_pending_task("Implement the API")
+
+        def invalid_config(*_, **__):
+            raise ProviderConfigurationFailure(
+                "private configuration detail", stage="provider_resolution",
+                code="PROVIDER_UNSUPPORTED",
+            )
+
+        with patch.object(orchestrator, "run_agent", invalid_config), \
+             self.assertLogs(orchestrator.__name__, level="WARNING") as captured:
+            with self.assertRaises(orchestrator.AgentExecutionFailure):
+                orchestrator.orchestrate_task(task_id)
+
+        self.assertEqual(len(storage.get_executions(task_id=task_id)), 0)
+        self.assertEqual(len(captured.output), 1)
+        self.assertIn("category=configuration", captured.output[0])
+        self.assertIn("code=PROVIDER_UNSUPPORTED", captured.output[0])
+        self.assertIn("decision=NEEDS_HUMAN", captured.output[0])
+        self.assertIn("execution_id=none", captured.output[0])
+        self.assertNotIn("private configuration detail", captured.output[0])
+
+    def test_failure_persistence_error_logs_stop_once_and_preserves_original(self):
+        task_id = self.create_pending_task("Implement the API")
+        self.fail_agent = "software_engineer"
+
+        with patch.object(orchestrator, "run_agent", self.recording_runner), \
+             patch.object(
+                 orchestrator, "fail_execution_and_task_plan",
+                 side_effect=RuntimeError("private database detail"),
+             ), \
+             self.assertLogs(orchestrator.__name__, level="WARNING") as captured:
+            with self.assertRaises(orchestrator.TaskStatusPersistenceError) as raised:
+                orchestrator.orchestrate_task(task_id)
+
+        self.assertIsInstance(raised.exception.original_failure, ExecutionFailure)
+        self.assertEqual(len(captured.output), 1)
+        self.assertIn("category=persistence", captured.output[0])
+        self.assertIn("code=TERMINAL_FAILURE_PERSIST_FAILED", captured.output[0])
+        self.assertIn("decision=STOP", captured.output[0])
+        self.assertIn(
+            f"execution_id={storage.get_executions(task_id=task_id)[0]['id']}",
+            captured.output[0],
+        )
+        self.assertNotIn("private database detail", captured.output[0])
+
+    def test_decision_error_does_not_change_failure_result(self):
+        task_id = self.create_pending_task("Implement the API")
+        self.fail_agent = "software_engineer"
+        with patch.object(orchestrator, "run_agent", self.recording_runner), \
+             patch.object(orchestrator, "decide", side_effect=RuntimeError("decision failure")):
+            with self.assertRaises(orchestrator.AgentExecutionFailure) as raised:
+                orchestrator.orchestrate_task(task_id)
+        self.assertEqual(raised.exception.code, "AGENT_UNEXPECTED_ERROR")
+
+    def test_log_error_does_not_change_failure_result(self):
+        task_id = self.create_pending_task("Implement the API")
+        self.fail_agent = "software_engineer"
+        with patch.object(orchestrator, "run_agent", self.recording_runner), \
+             patch.object(orchestrator.logger, "warning", side_effect=RuntimeError("log failure")):
+            with self.assertRaises(orchestrator.AgentExecutionFailure) as raised:
+                orchestrator.orchestrate_task(task_id)
+        self.assertEqual(raised.exception.code, "AGENT_UNEXPECTED_ERROR")
+
+    def test_success_does_not_register_failure_decision(self):
+        task_id = self.create_pending_task("Design a visual layout")
+        with patch.object(orchestrator, "run_agent", self.recording_runner), \
+             patch.object(orchestrator.logger, "warning") as warning:
+            response = orchestrator.orchestrate_task(task_id)
+        self.assertEqual(response["status"], "completed")
+        warning.assert_not_called()
+
     def test_pre_execution_configuration_failure_is_recorded_on_plan(self):
         task_id = self.create_pending_task("Implement the API")
         first = storage.save_task_plan(
@@ -462,8 +562,22 @@ class OrchestratorPlanningTests(unittest.TestCase):
         self.assertEqual(persisted["execution_order"], ["ui_ux_designer"])
         self.assertEqual(persisted["status"], "completed")
 
-        with self.assertRaises(orchestrator.TaskNotFoundError):
-            orchestrator.orchestrate_task(-1)
+        with patch.object(orchestrator.logger, "warning") as warning:
+            with self.assertRaises(orchestrator.TaskNotFoundError):
+                orchestrator.orchestrate_task(-1)
+        warning.assert_not_called()
+
+    def test_ineligible_task_is_not_logged_as_orchestration_failure(self):
+        task_id = self.create_pending_task("Implement the API")
+        storage.update_task_status_manually(
+            task_id, "completed", datetime.now(timezone.utc).isoformat(),
+        )
+
+        with patch.object(orchestrator.logger, "warning") as warning:
+            with self.assertRaises(orchestrator.TaskNotEligibleError):
+                orchestrator.orchestrate_task(task_id)
+
+        warning.assert_not_called()
 
     def test_status_persistence_failure_is_reported(self):
         task_id = self.create_pending_task("Implement the API")

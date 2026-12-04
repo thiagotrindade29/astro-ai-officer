@@ -1,5 +1,6 @@
 
 from datetime import datetime, timezone
+import logging
 
 from app.memory.storage import (
     claim_task_and_start_plan,
@@ -11,7 +12,11 @@ from app.memory.storage import (
 )
 from app.agents.runner import run_agent
 from app.agents.errors import ExecutionFailure
+from app.core.decision_engine import NEEDS_HUMAN, STOP, decide
 from app.core.planner import create_execution_plan
+
+
+logger = logging.getLogger(__name__)
 
 
 class TaskNotFoundError(Exception):
@@ -76,7 +81,7 @@ def _orchestration_input(task, agent_id, responsibility, prior_executions):
     return "\n\n".join(sections)
 
 
-def orchestrate_task(task_id):
+def _orchestrate_task(task_id):
     task = get_task(task_id)
     if task is None:
         raise TaskNotFoundError("Task not found")
@@ -212,6 +217,47 @@ def orchestrate_task(task_id):
         "plan": plan,
         "executions": executions,
     }
+
+
+def _record_failure_decision(task_id, error):
+    category = getattr(error, "category", "agent_execution")
+    code = getattr(error, "code", "AGENT_UNEXPECTED_ERROR")
+    execution_id = None
+    cause = getattr(error, "original_failure", None) or error.__cause__
+    while cause is not None:
+        if execution_id is None:
+            execution_id = getattr(cause, "execution_id", None)
+        cause = cause.__cause__
+
+    try:
+        decision, reason = decide(category, code)
+    except Exception:
+        decision = STOP if category == "persistence" else NEEDS_HUMAN
+        reason = "Decision could not be evaluated."
+
+    try:
+        logger.warning(
+            "orchestration_failure task_id=%s execution_id=%s category=%s "
+            "code=%s decision=%s reason=%s",
+            task_id,
+            execution_id if execution_id is not None else "none",
+            category,
+            code,
+            decision,
+            reason,
+        )
+    except Exception:
+        # Decision logging is informational and must never change orchestration.
+        pass
+
+
+def orchestrate_task(task_id):
+    try:
+        return _orchestrate_task(task_id)
+    except Exception as error:
+        if not isinstance(error, (TaskNotFoundError, TaskNotEligibleError)):
+            _record_failure_decision(task_id, error)
+        raise
 
 
 def create_task_in_office(title, description):
