@@ -7,6 +7,7 @@ from app.memory.storage import (
     claim_task_and_start_plan,
     create_task,
     get_task,
+    get_executions,
     save_task_plan,
     fail_execution_and_task_plan,
     transition_task_and_plan_status,
@@ -15,6 +16,7 @@ from app.agents.runner import run_agent
 from app.agents.errors import ExecutionFailure
 from app.core.decision_engine import NEEDS_HUMAN, STOP, decide
 from app.core.planner import create_execution_plan
+from app.core.quality_checks import check_quality
 
 
 logger = logging.getLogger(__name__)
@@ -165,18 +167,44 @@ def _orchestrate_task(task_id):
     for planned_agent in plan["agents"]:
         agent_id = planned_agent["agent_id"]
         try:
+            agent_input = _orchestration_input(
+                current_task,
+                agent_id,
+                planned_agent["responsibility"],
+                executions,
+            )
             result = run_agent(
                 agent_id=agent_id,
-                task=_orchestration_input(
-                    current_task,
-                    agent_id,
-                    planned_agent["responsibility"],
-                    executions,
-                ),
+                task=agent_input,
                 task_id=task_id,
                 plan_id=plan["plan_id"],
                 orchestration=True,
             )
+            if os.getenv("AI_PROVIDER", "mock").lower() == "ollama":
+                try:
+                    warning_codes = check_quality(
+                        agent_id, agent_input, result["response"],
+                    )
+                    if warning_codes:
+                        execution_id = result.get("execution_id")
+                        if execution_id is None:
+                            matching_execution = next(
+                                (item for item in get_executions(task_id=task_id)
+                                 if item["agent_id"] == agent_id),
+                                None,
+                            )
+                            execution_id = matching_execution["id"] if matching_execution else None
+                        logger.warning(
+                            "quality_check_warnings task_id=%s execution_id=%s "
+                            "agent_id=%s codes=%s",
+                            task_id,
+                            execution_id if execution_id is not None else "none",
+                            agent_id,
+                            ",".join(warning_codes),
+                        )
+                except Exception:
+                    # Quality warnings are advisory and cannot affect orchestration.
+                    pass
             executions.append({
                 "agent_id": result["agent_id"],
                 "agent_name": result["agent_name"],

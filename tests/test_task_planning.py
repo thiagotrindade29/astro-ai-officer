@@ -281,6 +281,63 @@ class OrchestratorPlanningTests(unittest.TestCase):
         self.assertEqual(response["workflow"], ["ui_ux_designer"])
         self.assertEqual([call[0] for call in self.calls], ["ui_ux_designer"])
 
+    def test_ollama_quality_warnings_log_identifiers_and_codes_only(self):
+        task_id = self.create_pending_task("Design and implement the user interface")
+        with patch.dict("os.environ", {"AI_PROVIDER": "ollama"}), \
+             patch.object(orchestrator, "run_agent", self.recording_runner), \
+             patch.object(orchestrator, "check_quality", return_value=["MISSING_CODE_BLOCK"]), \
+             patch.object(orchestrator.logger, "warning") as warning:
+            response = orchestrator.orchestrate_task(task_id)
+
+        self.assertEqual(response["status"], "completed")
+        self.assertEqual(warning.call_count, 3)
+        for call in warning.call_args_list:
+            message, logged_task_id, execution_id, agent_id, codes = call.args
+            self.assertEqual(
+                message,
+                "quality_check_warnings task_id=%s execution_id=%s agent_id=%s codes=%s",
+            )
+            self.assertEqual(logged_task_id, task_id)
+            self.assertIsNotNone(execution_id)
+            self.assertIn(agent_id, ("ui_ux_designer", "software_engineer", "qa_engineer"))
+            self.assertEqual(codes, "MISSING_CODE_BLOCK")
+            self.assertNotIn("output from", str(call.args))
+
+    def test_quality_check_error_does_not_change_successful_orchestration(self):
+        task_id = self.create_pending_task("Design and implement the user interface")
+        with patch.dict("os.environ", {"AI_PROVIDER": "ollama"}), \
+             patch.object(orchestrator, "run_agent", self.recording_runner), \
+             patch.object(orchestrator, "check_quality", side_effect=RuntimeError("checker")), \
+             patch.object(orchestrator.logger, "warning") as warning:
+            response = orchestrator.orchestrate_task(task_id)
+
+        self.assertEqual(response["status"], "completed")
+        self.assertEqual(warning.call_count, 0)
+
+    def test_quality_log_error_does_not_change_successful_orchestration(self):
+        task_id = self.create_pending_task("Design the visual layout")
+        with patch.dict("os.environ", {"AI_PROVIDER": "ollama"}), \
+             patch.object(orchestrator, "run_agent", self.recording_runner), \
+             patch.object(orchestrator, "check_quality", return_value=["ECHOED_INPUT"]), \
+             patch.object(orchestrator.logger, "warning", side_effect=RuntimeError("logger")):
+            response = orchestrator.orchestrate_task(task_id)
+
+        self.assertEqual(response["status"], "completed")
+
+    def test_quality_checks_are_skipped_for_other_providers(self):
+        for provider in ("mock", "openai"):
+            with self.subTest(provider=provider):
+                self.calls = []
+                task_id = self.create_pending_task("Design the visual layout")
+                with patch.dict("os.environ", {"AI_PROVIDER": provider}), \
+                     patch.object(orchestrator, "run_agent", self.recording_runner), \
+                     patch.object(orchestrator, "check_quality") as check_quality, \
+                     patch.object(orchestrator.logger, "warning") as warning:
+                    response = orchestrator.orchestrate_task(task_id)
+                self.assertEqual(response["status"], "completed")
+                check_quality.assert_not_called()
+                warning.assert_not_called()
+
     def test_full_plan_executes_in_selected_order(self):
         task_id = self.create_pending_task("Design and implement the user interface")
         with patch.object(orchestrator, "run_agent", self.recording_runner):
