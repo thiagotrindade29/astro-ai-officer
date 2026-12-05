@@ -324,6 +324,22 @@ class OrchestratorPlanningTests(unittest.TestCase):
 
         self.assertEqual(response["status"], "completed")
 
+    def test_engineer_code_is_saved_once_per_task(self):
+        task_id = self.create_pending_task("Implement the backend API")
+        with patch.object(orchestrator, "run_agent", self.recording_runner), \
+             patch.object(orchestrator, "save_engineer_code") as save:
+            orchestrator.orchestrate_task(task_id)
+
+        save.assert_called_once_with(task_id, "output from software_engineer")
+
+    def test_code_save_error_does_not_change_successful_orchestration(self):
+        task_id = self.create_pending_task("Implement the backend API")
+        with patch.object(orchestrator, "run_agent", self.recording_runner), \
+             patch.object(orchestrator, "save_engineer_code", side_effect=OSError("disk")):
+            response = orchestrator.orchestrate_task(task_id)
+
+        self.assertEqual(response["status"], "completed")
+
     def test_quality_checks_are_skipped_for_other_providers(self):
         for provider in ("mock", "openai"):
             with self.subTest(provider=provider):

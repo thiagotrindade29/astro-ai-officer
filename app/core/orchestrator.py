@@ -16,6 +16,7 @@ from app.agents.runner import run_agent
 from app.agents.errors import ExecutionFailure
 from app.core.decision_engine import NEEDS_HUMAN, STOP, decide
 from app.core.planner import create_execution_plan
+from app.core.code_artifacts import save_engineer_code
 from app.core.quality_checks import check_quality
 
 
@@ -292,6 +293,12 @@ def _orchestrate_task(task_id):
                 except Exception:
                     # Quality warnings are advisory and cannot affect orchestration.
                     pass
+            if agent_id == "software_engineer":
+                try:
+                    save_engineer_code(task_id, result["response"])
+                except Exception:
+                    # Saving code is best effort and cannot affect orchestration.
+                    logger.warning("code_save_failed task_id=%s", task_id)
             executions.append({
                 "agent_id": result["agent_id"],
                 "agent_name": result["agent_name"],
