@@ -157,6 +157,7 @@ def _pytest_correction(task_id, plan_id, task, agent_input, result, sandbox_resu
                 **result,
                 "response": correction["response"],
                 "execution_id": correction_id,
+                "sandbox_tests": after,
             }
             outcome = "adotada"
         else:
@@ -216,6 +217,31 @@ ROLE_CONTEXTS = {
 }
 
 
+_SANDBOX_OUTPUT_LIMIT = 800
+
+
+def _sandbox_summary(sandbox_result):
+    """Keep only what QA and the API need: status, summary, short pytest output."""
+    output = str(sandbox_result.get("output") or "").strip()
+    return {
+        "status": str(sandbox_result.get("status") or "unavailable"),
+        "summary": str(sandbox_result.get("summary") or ""),
+        "output": output[-_SANDBOX_OUTPUT_LIMIT:],
+    }
+
+
+def _sandbox_section(sandbox_tests):
+    status = sandbox_tests.get("status")
+    summary = sandbox_tests.get("summary") or status
+    section = (
+        "Resultado do pytest (executado de verdade no sandbox isolado):\n"
+        f"Status: {status}\nResumo: {summary}"
+    )
+    if status != "passed" and sandbox_tests.get("output"):
+        section += f"\nSaída do pytest:\n{sandbox_tests['output']}"
+    return section
+
+
 def _orchestration_input(task, agent_id, responsibility, prior_executions):
     if os.getenv("AI_PROVIDER", "mock").lower() == "ollama":
         sections = [
@@ -240,6 +266,8 @@ def _orchestration_input(task, agent_id, responsibility, prior_executions):
             }
             label = labels.get(previous["agent_id"], "Saída anterior")
             sections.append(f"{label}:\n{previous['response']}")
+            if agent_id == "qa_engineer" and previous.get("sandbox_tests"):
+                sections.append(_sandbox_section(previous["sandbox_tests"]))
         return "\n\n".join(sections)
 
     sections = [
@@ -259,6 +287,14 @@ def _orchestration_input(task, agent_id, responsibility, prior_executions):
             )
     else:
         sections.append("PREVIOUS AGENT OUTPUTS: none; this is the first step.")
+    if agent_id == "qa_engineer":
+        tested = next(
+            (item for item in reversed(prior_executions)
+             if item["agent_id"] == "software_engineer" and item.get("sandbox_tests")),
+            None,
+        )
+        if tested is not None:
+            sections.append(_sandbox_section(tested["sandbox_tests"]))
     return "\n\n".join(sections)
 
 
@@ -398,6 +434,8 @@ def _orchestrate_task(task_id):
                     pass
             if agent_id == "software_engineer":
                 sandbox_result = _save_and_test_code(task_id, result["response"])
+                if isinstance(sandbox_result, dict):
+                    result = {**result, "sandbox_tests": sandbox_result}
                 if (
                     _needs_pytest_correction(sandbox_result)
                     and os.getenv("AI_PROVIDER", "mock").lower() == "ollama"
@@ -407,7 +445,7 @@ def _orchestrate_task(task_id):
                         task_id, plan["plan_id"], current_task, agent_input,
                         result, sandbox_result,
                     )
-            executions.append({
+            execution = {
                 "agent_id": result["agent_id"],
                 "agent_name": result["agent_name"],
                 "provider": result["provider"],
@@ -415,7 +453,10 @@ def _orchestrate_task(task_id):
                 "status": result["status"],
                 "response": result["response"],
                 "execution_id": result.get("execution_id"),
-            })
+            }
+            if isinstance(result.get("sandbox_tests"), dict):
+                execution["sandbox_tests"] = _sandbox_summary(result["sandbox_tests"])
+            executions.append(execution)
         except Exception as error:
             if isinstance(error, ExecutionFailure):
                 category = error.category

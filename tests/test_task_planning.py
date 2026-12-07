@@ -643,7 +643,7 @@ class OrchestratorPlanningTests(unittest.TestCase):
 
         def run(agent_id, task, task_id=None, plan_id=None, orchestration=False):
             self.calls.append(agent_id)
-            if "Saída do pytest" in task:
+            if "Os testes pytest do seu código falharam" in task:
                 raise RuntimeError("provider down")
             return {"agent_id": agent_id, "agent_name": agent_id,
                     "provider": "ollama", "model": "test", "status": "completed",
@@ -666,6 +666,45 @@ class OrchestratorPlanningTests(unittest.TestCase):
             "status_before=%s status_after=%s",
             task_id, "none", "falhou", "failed", "none",
         )
+
+    def test_qa_receives_real_pytest_result_of_the_code_it_reviews(self):
+        cases = (
+            (["passed"], {}, "Status: passed\nResumo: 1 passed", False),
+            (["failed"], {"OLLAMA_CORRECTION_ENABLED": "false"},
+             "Status: failed\nResumo: 1 failed\nSaída do pytest:\nE   assert -1 == 5", False),
+            (["failed", "passed"], {}, "Status: passed\nResumo: 1 passed", True),
+            (["failed", "failed"], {}, "Status: failed\nResumo: 1 failed", False),
+        )
+        for statuses, env, expected, corrected in cases:
+            with self.subTest(statuses=statuses, env=env):
+                _task_id, result, _tested, _warning = self._run_with_sandbox(statuses, env=env)
+                qa_agent, qa_input, _orchestration = self.calls[-1]
+                self.assertEqual(qa_agent, "qa_engineer")
+                self.assertIn("Resultado do pytest (executado de verdade no sandbox isolado):",
+                              qa_input)
+                self.assertIn(expected, qa_input)
+                self.assertIn("corrected code" if corrected else "original code", qa_input)
+                engineer = result["executions"][0]
+                self.assertEqual(engineer["sandbox_tests"]["status"], expected.split("\n")[0][8:])
+                self.assertNotIn("sandbox_tests", result["executions"][1])
+
+    def test_qa_input_has_no_pytest_section_without_sandbox_result(self):
+        _task_id, result, _tested, _warning = self._run_with_sandbox([None])
+        self.assertNotIn("Resultado do pytest", self.calls[-1][1])
+        self.assertNotIn("sandbox_tests", result["executions"][0])
+
+    def test_sandbox_summary_truncates_output_and_structured_input_includes_it(self):
+        summary = orchestrator._sandbox_summary(
+            {"status": "failed", "summary": "1 failed", "output": "x" * 2000, "task_id": 7})
+        self.assertEqual(set(summary), {"status", "summary", "output"})
+        self.assertEqual(len(summary["output"]), 800)
+        prior = [{"agent_id": "software_engineer", "response": "code",
+                  "sandbox_tests": {"status": "passed", "summary": "3 passed", "output": ""}}]
+        with patch.dict("os.environ", {"AI_PROVIDER": "mock"}):
+            text = orchestrator._orchestration_input(
+                make_task("API"), "qa_engineer", "Validate", prior)
+        self.assertIn("Status: passed\nResumo: 3 passed", text)
+        self.assertNotIn("Saída do pytest", text)
 
     def test_full_plan_executes_in_selected_order(self):
         task_id = self.create_pending_task("Design and implement the user interface")
