@@ -217,4 +217,20 @@ Critérios de aceite:
 - Todo texto vindo da API é escapado; fecha com Esc ou botão Close; usa só as rotas
   existentes (`/tasks/{id}`, `/tasks/{id}/plan`, `/tasks/{id}/executions`).
 
+### S6-05: painel só na própria máquina por padrão
+O painel e a API não têm login, e o Compose publicava `8000:8000` em todas as interfaces:
+qualquer um na mesma rede podia criar, orquestrar e aprovar tarefas (e gastar a chave da
+OpenAI, se o provedor for `openai`).
+
+Critérios de aceite:
+- O Compose publica em `${ASTRO_BIND_ADDRESS:-127.0.0.1}:8000`: por padrão só a própria máquina.
+- `ASTRO_BIND_ADDRESS=0.0.0.0` no `.env` reabre para a rede, com aviso no README e no
+  `.env.example` de que não há login.
+- Teste automático garante o padrão 127.0.0.1 no `docker-compose.yml`.
+- Teste real: `http://127.0.0.1:8000/` segue funcionando e o IP da rede local não responde.
+
+Resultado (07/12/2026): `docker port` mostra `127.0.0.1:8000`; localhost responde 200; o IP da
+rede local não responde. Na primeira recriação o Docker Desktop ainda segurava a porta antiga
+("ports are not available"); um segundo `docker compose up -d` resolveu.
+
 ## Próximas (ideias)

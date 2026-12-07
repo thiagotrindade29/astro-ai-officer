@@ -20,6 +20,9 @@ docker compose up -d --build
 - Painel: <http://127.0.0.1:8000/> (o navegador é levado para `/dashboard-ui/`)
 - Documentação da API: <http://127.0.0.1:8000/docs>
 
+Por padrão o painel só responde nesta máquina (não há login). Para abrir na rede local,
+veja `ASTRO_BIND_ADDRESS` abaixo.
+
 Dois containers sobem:
 
 | Container | Função |
@@ -75,6 +78,7 @@ Veja `.env.example`. Principais:
 | `OPENAI_API_KEY` / `OPENAI_MODEL` | — / `gpt-5.5` | Só com `AI_PROVIDER=openai` |
 | `ASTRO_SANDBOX_TESTS` | `false` (o Compose liga) | Envia o código Python ao sandbox |
 | `ASTRO_SANDBOX_WAIT_SECONDS` | `60` | Espera máxima pelo resultado do sandbox |
+| `ASTRO_BIND_ADDRESS` | `127.0.0.1` | Onde o Docker publica a porta 8000. O painel não tem login: `0.0.0.0` abre para toda a rede local |
 
 ## Testes
 
