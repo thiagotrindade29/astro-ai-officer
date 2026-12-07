@@ -1335,3 +1335,88 @@ tbody tr:hover {
   padding:4px 8px;
   font-size:11px
 }
+.task-detail {
+  width:min(920px,94vw);
+  max-height:88vh;
+  padding:0;
+  border:1px solid #2a3240;
+  border-radius:10px;
+  background:#11151d;
+  color:#dbe2ec
+}
+.task-detail::backdrop {
+  background:rgba(5,8,12,.7)
+}
+.task-detail-head {
+  position:sticky;
+  top:0;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:14px 18px;
+  background:#11151d;
+  border-bottom:1px solid #242b38
+}
+.task-detail-head h2 {
+  margin:0;
+  font-size:16px
+}
+.task-detail-body {
+  padding:14px 18px 20px;
+  font-size:12px
+}
+.task-detail-body h3 {
+  margin:18px 0 6px;
+  font-size:13px
+}
+.detail-description {
+  color:#aab4c3;
+  white-space:pre-wrap
+}
+.detail-meta {
+  margin:4px 0;
+  color:#8f9aab
+}
+.detail-failure {
+  margin:4px 0;
+  color:#f08a8a
+}
+.detail-actions {
+  margin:10px 0
+}
+.detail-plan h4 {
+  margin:12px 0 6px;
+  color:#aab4c3;
+  font-size:12px
+}
+.detail-execution {
+  border:1px solid #242b38;
+  border-radius:8px;
+  padding:10px 12px;
+  margin-bottom:8px;
+  background:#161b25
+}
+.detail-execution header {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px
+}
+.detail-text summary {
+  cursor:pointer;
+  margin-top:6px;
+  color:#aab4c3
+}
+.detail-text pre {
+  max-height:360px;
+  overflow:auto;
+  margin:6px 0 0;
+  padding:10px;
+  border-radius:6px;
+  background:#0b0e14;
+  color:#dbe2ec;
+  font-size:11px;
+  white-space:pre-wrap;
+  word-break:break-word
+}

@@ -201,4 +201,20 @@ Resultado do teste real (07/12/2026), mesma tarefa "Validar CPF":
 Conclusão: a instrução ajuda pouco no 3b; o 7b resolve a tarefa. A rede de segurança
 (correção + `NEEDS_HUMAN`) funcionou nos casos do 3b.
 
+### S6-04: detalhe da tarefa no painel
+Como revisor, quero ver no painel o código do engenheiro, a saída do pytest e o relatório do
+QA antes de clicar em Approve ou Reopen; hoje isso só aparece pela API.
+
+Critérios de aceite:
+- Botão "Details" em cada tarefa abre um painel (`<dialog>`) com: título, descrição, status,
+  motivo do "Needs human" e revisão humana (ação, nota, data).
+- Plano: agentes na ordem e status.
+- Execuções agrupadas por plano (o mais recente primeiro), em ordem de execução: agente,
+  status, início/fim, selo do pytest com resumo, saída do pytest e a resposta completa
+  (código ou relatório) em bloco de texto. A segunda execução do engenheiro no mesmo plano
+  aparece como "correção"; falhas mostram categoria e código.
+- Approve/Reopen também dentro do detalhe, quando a tarefa está marcada.
+- Todo texto vindo da API é escapado; fecha com Esc ou botão Close; usa só as rotas
+  existentes (`/tasks/{id}`, `/tasks/{id}/plan`, `/tasks/{id}/executions`).
+
 ## Próximas (ideias)

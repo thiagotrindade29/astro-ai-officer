@@ -160,7 +160,8 @@ function taskActions(task) {
     buttons.push(`<button class="task-action approve" type="button" data-action="approve" data-task="${id}">Approve</button>`);
     buttons.push(`<button class="task-action reopen" type="button" data-action="reopen" data-task="${id}">Reopen</button>`);
   }
-  return buttons.length ? buttons.join("") : '<span class="muted-value">—</span>';
+  buttons.push(`<button class="task-action details" type="button" data-action="details" data-task="${id}">Details</button>`);
+  return buttons.join("");
 }
 
 let lastTasksSignature = "";
@@ -262,6 +263,80 @@ async function reviewTask(taskId, action) {
     showToast(`Review failed: ${error.message}`);
   }
   loadDashboard({ quiet: true });
+  if ($("#task-detail").open && Number($("#task-detail").dataset.task) === taskId) {
+    openTaskDetail(taskId);
+  }
+}
+
+function detailBlock(label, text) {
+  if (!text) return "";
+  return `<details class="detail-text"><summary>${escapeHtml(label)}</summary><pre>${escapeHtml(text)}</pre></details>`;
+}
+
+function executionCard(execution, isCorrection) {
+  const status = execution.status ?? "unknown";
+  const sandbox = execution.sandbox_status
+    ? { status: execution.sandbox_status, summary: execution.sandbox_summary }
+    : null;
+  const failure = execution.failure_code
+    ? `<p class="detail-failure">${escapeHtml(execution.failure_category || "failure")} · ${escapeHtml(execution.failure_code)}${execution.error ? ` · ${escapeHtml(execution.error)}` : ""}</p>`
+    : "";
+  const role = isCorrection ? '<span class="mini-status review-badge">correção</span>' : "";
+  const pytest = sandbox
+    ? `<p class="detail-meta">pytest: ${escapeHtml(sandbox.status)}${sandbox.summary ? ` (${escapeHtml(sandbox.summary)})` : ""}</p>`
+    : "";
+  return `<article class="detail-execution"><header><strong>${escapeHtml(execution.agent_id)}</strong> <small>#${escapeHtml(execution.id)}</small> ${role}<span class="status-pill table-status ${statusClass(status)}"><i></i>${escapeHtml(status.replace("_", " "))}</span>${pytestBadge(sandbox)}</header><p class="detail-meta">${escapeHtml(formatDate(execution.started_at))} → ${escapeHtml(formatDate(execution.finished_at))}</p>${pytest}${failure}${detailBlock("Saída do pytest", execution.sandbox_output)}${detailBlock(execution.agent_id === "software_engineer" ? "Código / resposta" : "Resposta", execution.output)}</article>`;
+}
+
+function renderExecutions(executions) {
+  if (!executions.length) return '<p class="muted-value">No executions yet.</p>';
+  const plans = new Map();
+  [...executions].sort((a, b) => Number(a.id) - Number(b.id)).forEach((execution) => {
+    const key = execution.plan_id ?? "none";
+    if (!plans.has(key)) plans.set(key, []);
+    plans.get(key).push(execution);
+  });
+  return [...plans.entries()].reverse().map(([planId, items], index) => {
+    const seen = new Set();
+    const cards = items.map((execution) => {
+      const isCorrection = execution.agent_id === "software_engineer" && seen.has("software_engineer");
+      seen.add(execution.agent_id);
+      return executionCard(execution, isCorrection);
+    }).join("");
+    const label = planId === "none" ? "Without plan" : `Plan #${escapeHtml(planId)}${index === 0 ? " (latest)" : ""}`;
+    return `<section class="detail-plan"><h4>${label}</h4>${cards}</section>`;
+  }).join("");
+}
+
+async function openTaskDetail(taskId) {
+  const dialog = $("#task-detail");
+  dialog.dataset.task = String(taskId);
+  $("#task-detail-body").innerHTML = '<div class="table-loading"><span class="spinner"></span>Loading task…</div>';
+  if (!dialog.open) dialog.showModal();
+  try {
+    const [task, plan, executions] = await Promise.all([
+      tasksApi.get(taskId),
+      tasksApi.plan(taskId).catch(() => null),
+      tasksApi.executions(taskId).catch(() => []),
+    ]);
+    if (Number(dialog.dataset.task) !== taskId) return;
+    $("#task-detail-title").textContent = `#${task.id} ${task.title}`;
+    const flag = task.needs_human_reason
+      ? `<p class="mini-status needs-human-badge">Needs human · ${escapeHtml(task.needs_human_reason)}</p>`
+      : "";
+    const review = task.human_review
+      ? `<p class="detail-meta">Human review: ${escapeHtml(task.human_review)} · ${escapeHtml(formatDate(task.human_reviewed_at))}${task.human_review_note ? ` · “${escapeHtml(task.human_review_note)}”` : ""}</p>`
+      : "";
+    const actions = task.needs_human_reason
+      ? `<div class="task-actions detail-actions"><button class="task-action approve" type="button" data-action="approve" data-task="${escapeHtml(task.id)}">Approve</button><button class="task-action reopen" type="button" data-action="reopen" data-task="${escapeHtml(task.id)}">Reopen</button></div>`
+      : "";
+    const planHtml = plan
+      ? `<p class="detail-meta">Plan #${escapeHtml(plan.plan_id)} · ${escapeHtml(plan.status)} · ${(plan.execution_order || []).map(escapeHtml).join(" → ")}</p>`
+      : '<p class="detail-meta">No plan yet.</p>';
+    $("#task-detail-body").innerHTML = `<p class="detail-description">${escapeHtml(task.description)}</p><p><span class="status-pill table-status ${statusClass(task.status)}"><i></i>${escapeHtml(String(task.status).replace("_", " "))}</span></p>${flag}${review}${actions}<h3>Plan</h3>${planHtml}<h3>Executions</h3>${renderExecutions(executions)}`;
+  } catch (error) {
+    $("#task-detail-body").innerHTML = `<div class="inline-error">Task details are unavailable: ${escapeHtml(error.message)}</div>`;
+  }
 }
 
 async function loadDashboard({ keepPage = true, quiet = false } = {}) {
@@ -325,15 +400,22 @@ $("#task-form").addEventListener("submit", async (event) => {
     submit.disabled = false;
   }
 });
-$("#tasks-body").addEventListener("click", (event) => {
+function handleTaskAction(event) {
   const button = event.target.closest("button[data-action]");
   if (!button) return;
   const taskId = Number(button.dataset.task);
   if (!Number.isInteger(taskId)) return;
+  if (button.dataset.action === "details") {
+    openTaskDetail(taskId);
+    return;
+  }
   button.disabled = true;
   if (button.dataset.action === "orchestrate") orchestrateTask(taskId);
   else reviewTask(taskId, button.dataset.action);
-});
+}
+$("#tasks-body").addEventListener("click", handleTaskAction);
+$("#task-detail-body").addEventListener("click", handleTaskAction);
+$("#task-detail-close").addEventListener("click", () => $("#task-detail").close());
 $("#task-filter").addEventListener("change", (event) => {
   taskFilter = event.target.value;
   taskPage = 0;

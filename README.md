@@ -45,7 +45,8 @@ Dois containers sobem:
    `Testes automáticos (pytest no sandbox): <status> (<resumo>)`, escrito pelo sistema.
 8. **Decisão**: se o código final continua falhando no pytest, passa do tempo ou não tem
    testes, a tarefa termina `completed` mas marcada **Needs human** com o motivo.
-9. **Revisão humana**: botões *Approve*/*Reopen* no painel ou
+9. **Revisão humana**: *Details* no painel mostra plano, código, saída do pytest e relatório do QA;
+   os botões *Approve*/*Reopen* ficam na lista e no detalhe, ou
    `POST /tasks/{id}/review` com `{"action": "approve" | "reopen", "note": "..."}`.
    *Reopen* volta a tarefa para `pending` para orquestrar de novo.
 
