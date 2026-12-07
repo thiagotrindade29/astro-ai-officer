@@ -107,6 +107,19 @@ Critérios de aceite:
 - `.env.example` com todas as variáveis lidas pelo código.
 - `requirements-dev.txt` com pytest e httpx para rodar os testes.
 
+### S5-11: recuperar orquestrações interrompidas
+Achado no teste real: a tarefa 1 ficou `in_progress` desde 29/11 porque o app reiniciou no
+meio da orquestração; a API recusa mudar status `in_progress`, então ela ficava presa.
+
+Critérios de aceite:
+- Ao subir o app (lifespan do FastAPI), tarefas `in_progress` viram `failed`; planos e
+  revisões `executing` viram `failed`; execuções `running` viram `failed`, todos com
+  `ORCHESTRATION_INTERRUPTED` (categoria `orchestration`), numa transação.
+- Motor de decisão: `ORCHESTRATION_INTERRUPTED` dá `RETRY_ELIGIBLE`. Log
+  `orchestration_interrupted task_ids=... decision=... reason=...`.
+- A tarefa recuperada pode voltar a `pending` (PATCH de status) e ser orquestrada de novo.
+- Sem nada preso, nada muda e nada é logado.
+
 ### S5-10: teste ponta a ponta real
 - Subir com `docker compose up -d --build`, criar e orquestrar tarefas reais pelo Ollama,
   conferir sandbox, QA, painel e revisão humana. Corrigir o que falhar.

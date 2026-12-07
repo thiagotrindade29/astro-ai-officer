@@ -585,6 +585,45 @@ def save_execution_sandbox_result(execution_id, status, summary, output):
         return cursor.rowcount > 0
 
 
+INTERRUPTED_CATEGORY = "orchestration"
+INTERRUPTED_CODE = "ORCHESTRATION_INTERRUPTED"
+
+
+def recover_interrupted_orchestrations(updated_at):
+    """Fail work left running by a previous process (restart mid-orchestration).
+
+    Call only at startup, before any orchestration can run in this process.
+    Returns the ids of the tasks moved from in_progress to failed.
+    """
+    message = "Orchestration was interrupted (app restarted)."
+    with get_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        task_ids = [row[0] for row in connection.execute(
+            "SELECT id FROM tasks WHERE status = 'in_progress' ORDER BY id"
+        )]
+        connection.execute("""
+            UPDATE agent_executions
+            SET status = 'failed', error = ?, finished_at = ?,
+                failure_category = ?, failure_code = ?
+            WHERE status = 'running'
+        """, (message, updated_at, INTERRUPTED_CATEGORY, INTERRUPTED_CODE))
+        connection.execute("""
+            UPDATE task_plan_revisions
+            SET status = 'failed', updated_at = ?, failure_category = ?, failure_code = ?
+            WHERE status = 'executing'
+        """, (updated_at, INTERRUPTED_CATEGORY, INTERRUPTED_CODE))
+        connection.execute("""
+            UPDATE task_plans SET status = 'failed', updated_at = ?
+            WHERE status = 'executing'
+        """, (updated_at,))
+        connection.execute("""
+            UPDATE tasks SET status = 'failed', updated_at = ?
+            WHERE status = 'in_progress'
+        """, (updated_at,))
+        connection.commit()
+        return task_ids
+
+
 def set_task_needs_human(task_id, reason):
     """Flag a task for human review, or clear the flag with reason=None."""
     with get_connection() as connection:

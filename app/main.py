@@ -1,12 +1,21 @@
-
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from app.api.routes import router
+from app.core.orchestrator import recover_interrupted_tasks
+
+@asynccontextmanager
+async def lifespan(_app):
+    # Single process: nothing can be orchestrating yet, so in_progress is stale.
+    recover_interrupted_tasks()
+    yield
+
 
 app = FastAPI(
+    lifespan=lifespan,
     title="Astro AI Office",
     description="Central de orquestração de agentes de inteligência artificial.",
     version="0.1.0",

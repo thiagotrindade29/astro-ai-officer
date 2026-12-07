@@ -136,6 +136,59 @@ class HumanReviewTests(unittest.TestCase):
         self.assertIsNone(storage.get_task(task_id)["needs_human_reason"])
 
 
+class InterruptedOrchestrationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.original_db_path = storage.DB_PATH
+        storage.DB_PATH = Path(self.temp_dir.name) / "office.db"
+        storage.initialize_database()
+
+    def tearDown(self):
+        storage.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def test_startup_fails_stuck_task_plan_and_running_execution(self):
+        now = datetime.now(timezone.utc).isoformat()
+        stuck = storage.create_task("Implement the backend API", "Stuck", now)
+        done = storage.create_task("Implement the backend API", "Done", now)
+        storage.update_task_status(done, "completed", now)
+        storage.save_task_plan(stuck, "Objetivo", [{"agent_id": "software_engineer"}],
+                               ["software_engineer"], "Plano", now)
+        storage.claim_task_and_start_plan(stuck, now)
+        plan_id = storage.get_task_plan(stuck)["plan_id"]
+        running = storage.create_execution(stuck, "software_engineer", "in", now,
+                                           plan_id=plan_id)
+
+        with patch.object(orchestrator.logger, "warning") as warning:
+            recovered = orchestrator.recover_interrupted_tasks()
+
+        self.assertEqual(recovered, [stuck])
+        self.assertEqual(storage.get_task(stuck)["status"], "failed")
+        self.assertEqual(storage.get_task(done)["status"], "completed")
+        self.assertEqual(storage.get_task_plan(stuck)["status"], "failed")
+        revision = storage.get_task_plan_revisions(stuck)[-1]
+        self.assertEqual(revision["failure_code"], "ORCHESTRATION_INTERRUPTED")
+        execution = storage.get_execution(running)
+        self.assertEqual((execution["status"], execution["failure_code"]),
+                         ("failed", "ORCHESTRATION_INTERRUPTED"))
+        warning.assert_any_call(
+            "orchestration_interrupted task_ids=%s decision=%s reason=%s",
+            str(stuck), "RETRY_ELIGIBLE",
+            "A orquestração foi interrompida por reinício; pode ser refeita.",
+        )
+
+        # The task is no longer locked: it can be reset and orchestrated again.
+        self.assertTrue(storage.update_task_status_manually(stuck, "pending", now))
+        with patch.object(orchestrator, "run_agent", side_effect=HumanReviewTests.fake_agent), \
+             patch.object(orchestrator, "_save_and_test_code", return_value=None):
+            self.assertEqual(orchestrator.orchestrate_task(stuck)["status"], "completed")
+
+    def test_startup_with_nothing_stuck_does_nothing(self):
+        with patch.object(orchestrator.logger, "warning") as warning:
+            self.assertEqual(orchestrator.recover_interrupted_tasks(), [])
+        warning.assert_not_called()
+
+
 class RootRouteTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -158,6 +211,16 @@ class RootRouteTests(unittest.TestCase):
         response = self.client.get("/", headers={"Accept": "application/json"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "online")
+
+    def test_app_startup_recovers_stuck_tasks(self):
+        storage.initialize_database()
+        now = datetime.now(timezone.utc).isoformat()
+        stuck = storage.create_task("Analisar", "Preso", now)
+        storage.update_task_status(stuck, "in_progress", now)
+        main = importlib.import_module("app.main")
+        with TestClient(main.app):
+            pass
+        self.assertEqual(storage.get_task(stuck)["status"], "failed")
 
     def test_dashboard_page_has_tasks_section(self):
         page = self.client.get("/dashboard-ui/").text

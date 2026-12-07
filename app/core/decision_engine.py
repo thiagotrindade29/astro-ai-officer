@@ -14,6 +14,9 @@ def decide(category, code):
     if category == "persistence":
         return STOP, "Persistence failed; state may be unreliable."
 
+    if category == "orchestration" and code == "ORCHESTRATION_INTERRUPTED":
+        return RETRY_ELIGIBLE, "A orquestração foi interrompida por reinício; pode ser refeita."
+
     if category == "quality":
         if code == "SANDBOX_TESTS_FAILED":
             return NEEDS_HUMAN, "Os testes pytest do código final continuam falhando."

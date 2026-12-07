@@ -710,6 +710,24 @@ class TaskNotFlaggedError(Exception):
         super().__init__("Task is not flagged for human review or is in progress.")
 
 
+def recover_interrupted_tasks():
+    """Startup hook: fail tasks stuck in_progress by a restart. Never raises."""
+    from app.memory.storage import recover_interrupted_orchestrations
+
+    try:
+        task_ids = recover_interrupted_orchestrations(datetime.now(timezone.utc).isoformat())
+    except Exception:
+        logger.warning("orchestration_recovery_failed")
+        return []
+    if task_ids:
+        decision, reason = decide("orchestration", "ORCHESTRATION_INTERRUPTED")
+        logger.warning(
+            "orchestration_interrupted task_ids=%s decision=%s reason=%s",
+            ",".join(str(task_id) for task_id in task_ids), decision, reason,
+        )
+    return task_ids
+
+
 def review_task_in_office(task_id, action, note=None):
     """Approve or reopen a task flagged NEEDS_HUMAN. Returns the updated task."""
     task = get_task(task_id)
