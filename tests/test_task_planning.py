@@ -645,6 +645,29 @@ class OrchestratorPlanningTests(unittest.TestCase):
             task_id, 2, "adotada", "no_tests", "passed",
         )
 
+    def test_pytest_failure_prompt_asks_whether_code_or_expected_value_is_wrong(self):
+        prompt = orchestrator._pytest_correction_input(
+            {"title": "Validar CPF", "description": "validar_cpf(cpf)"},
+            "codigo anterior",
+            {"status": "failed", "summary": "1 failed", "output": "E assert False"},
+        )
+        for phrase in ("valor esperado do teste", "corrija o código",
+                       "gerado com o próprio cálculo", "sem remover a verificação",
+                       "Não apague nem enfraqueça", "E assert False"):
+            self.assertIn(phrase.casefold(), prompt.casefold())
+
+    def test_pytest_timeout_gets_its_own_correction_prompt(self):
+        task_id, result, tested, warning = self._run_with_sandbox(["timeout", "passed"])
+        prompt = self.calls[1][1]
+        for phrase in ("passaram do tempo limite", "laço sem fim", "sem random nem while True"):
+            self.assertIn(phrase, prompt)
+        self.assertEqual(result["executions"][0]["response"], "corrected code")
+        warning.assert_any_call(
+            "sandbox_correction task_id=%s execution_id=%s result=%s "
+            "status_before=%s status_after=%s",
+            task_id, 2, "adotada", "timeout", "passed",
+        )
+
     def test_pytest_error_without_output_does_not_trigger_correction(self):
         self.assertFalse(orchestrator._needs_pytest_correction(
             {"status": "error", "summary": "pedido inválido", "output": ""}))
@@ -831,7 +854,9 @@ class OrchestratorPlanningTests(unittest.TestCase):
             (["failed"], {"OLLAMA_CORRECTION_ENABLED": "false"}, "SANDBOX_TESTS_FAILED"),
             (["failed", "failed"], {}, "SANDBOX_TESTS_FAILED"),
             (["error", "passed"], {}, None),
-            (["timeout"], {}, "SANDBOX_TIMEOUT"),
+            (["timeout", "timeout"], {}, "SANDBOX_TIMEOUT"),
+            (["timeout"], {"OLLAMA_CORRECTION_ENABLED": "false"}, "SANDBOX_TIMEOUT"),
+            (["timeout", "passed"], {}, None),
             (["passed"], {}, None),
             (["no_tests", "no_tests"], {}, "SANDBOX_NO_TESTS"),
             (["no_tests", "passed"], {}, None),

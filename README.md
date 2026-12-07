@@ -68,7 +68,7 @@ Veja `.env.example`. Principais:
 |---|---|---|
 | `AI_PROVIDER` | `mock` | `mock`, `ollama` ou `openai` |
 | `OLLAMA_URL` | `http://localhost:11434` | No Docker com Ollama no Windows: `http://host.docker.internal:11434` |
-| `OLLAMA_MODEL` | `qwen2.5-coder:3b` | Modelo do Ollama |
+| `OLLAMA_MODEL` | `qwen2.5-coder:3b` | Modelo do Ollama (um maior, como `qwen2.5-coder:7b`, erra menos testes; é mais lento) |
 | `OLLAMA_TIMEOUT` / `OLLAMA_MAX_TOKENS` / `OLLAMA_NUM_CTX` | `600` / `1200` / `8192` | Limites da chamada |
 | `OLLAMA_CORRECTION_ENABLED` | `false` | Liga as rodadas de correção (qualidade e pytest) |
 | `OPENAI_API_KEY` / `OPENAI_MODEL` | — / `gpt-5.5` | Só com `AI_PROVIDER=openai` |

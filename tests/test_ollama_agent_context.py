@@ -104,7 +104,8 @@ class OllamaAgentContextTests(unittest.TestCase):
         self.assertLessEqual(len(ollama.splitlines()), 10)
         for agent_id, required in (
             ("ui_ux_designer", ("Não faça perguntas", "assuma", "8 itens", "Não repita")),
-            ("software_engineer", ("único bloco", "Não afirme", "Não repita")),
+            ("software_engineer", ("único bloco", "Não afirme", "Não repita",
+                                   "de memória", "CPF", "próprio cálculo")),
             ("qa_engineer", ("5 casos", "não executado", "não houver código", "repita a entrada")),
         ):
             content = (runner.INSTRUCTIONS_DIR / "ollama" / f"{agent_id}.md").read_text(

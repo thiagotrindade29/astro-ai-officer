@@ -173,5 +173,21 @@ Critérios de aceite:
 - Todas as tarefas ficam alcançáveis pelo painel; filtro e página se mantêm no refresh de 5 s.
 - Os botões não são redesenhados sem mudança nos dados (mantém o ajuste do S5-10).
 
+### S6-03: menos testes com exemplos inventados
+Achado no S5-10 (tarefa 29): o modelo escreveu um teste com um CPF "válido" inventado
+(`708.389.875-05`); o código estava certo e a tarefa foi para revisão humana por causa do teste.
+
+Critérios de aceite:
+- A instrução do engenheiro (Ollama, até 10 linhas) pede que exemplos com dígito verificador
+  ou regra de calendário (CPF, CNPJ, cartão, datas) não sejam digitados de memória como
+  válidos: o teste gera o exemplo válido com o próprio cálculo, ou usa casos óbvios.
+- A correção pelo pytest (S5-02) pede para ver primeiro se o erro está no código ou no valor
+  esperado do teste; exemplo errado no teste é trocado por um gerado, sem remover a verificação
+  e sem enfraquecer testes corretos.
+- `timeout` no sandbox também ganha a rodada de correção, com pedido próprio (procurar laço
+  sem fim; calcular exemplos direto, sem random nem `while True`). Achado na tarefa 32: o modelo
+  gerou o CPF "por sorteio" num `while True` que nunca acha um válido.
+- Teste real: reorquestrar "Validar CPF" com o Ollama e registrar o resultado aqui.
+- Modelo maior continua opcional (`OLLAMA_MODEL`); o README cita a troca.
+
 ## Próximas (ideias)
-- Modelo maior ou exemplos de CPF/datas confiáveis no prompt para reduzir testes inventados.

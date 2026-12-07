@@ -126,11 +126,11 @@ def _record_sandbox_result(execution_id, sandbox_result):
 
 
 def _needs_pytest_correction(sandbox_result):
-    """Failed tests, missing tests, or a pytest error with output (e.g. import error)."""
+    """Failed, missing or too slow tests, or a pytest error with output (import error)."""
     if not isinstance(sandbox_result, dict):
         return False
     status = sandbox_result.get("status")
-    return status in {"failed", "no_tests"} or (
+    return status in {"failed", "no_tests", "timeout"} or (
         status == "error" and bool(str(sandbox_result.get("output") or "").strip())
     )
 
@@ -146,6 +146,17 @@ def _pytest_correction_input(task, previous_response, sandbox_result):
             "comportamento pedido, sem chamar input() nem rede. "
             "Devolva o código completo, com os testes, dentro de um único bloco de código."
         )
+    if sandbox_result.get("status") == "timeout":
+        return (
+            f"Título: {task['title']}\n\n"
+            f"Descrição: {task['description']}\n\n"
+            f"Resposta anterior do engenheiro:\n{previous_response}\n\n"
+            "Os testes pytest do seu código passaram do tempo limite e foram interrompidos.\n\n"
+            "Procure laço sem fim, espera longa ou exemplo gerado por sorteio/tentativa. "
+            "Calcule os exemplos de teste diretamente (por exemplo, os dígitos verificadores "
+            "de um CPF), sem random nem while True. Mantenha 2 ou 3 testes pytest. "
+            "Devolva o código completo, com os testes, dentro de um único bloco de código."
+        )
     summary = sandbox_result.get("summary") or sandbox_result.get("status")
     output = str(sandbox_result.get("output") or "").strip()
     return (
@@ -154,7 +165,10 @@ def _pytest_correction_input(task, previous_response, sandbox_result):
         f"Resposta anterior do engenheiro:\n{previous_response}\n\n"
         f"Os testes pytest do seu código falharam ({summary}).\n"
         f"Saída do pytest:\n{output}\n\n"
-        "Corrija o código para que os testes passem. "
+        "Primeiro veja se o erro está no código ou no valor esperado do teste. "
+        "Se o código estiver errado, corrija o código. Se um exemplo do teste estiver "
+        "errado (por exemplo, um CPF ou data inventado), troque-o por um exemplo gerado "
+        "com o próprio cálculo, sem remover a verificação. "
         "Não apague nem enfraqueça os testes que estão corretos. "
         "Devolva o código completo, com os testes, dentro de um único bloco de código."
     )
