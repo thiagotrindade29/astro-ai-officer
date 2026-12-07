@@ -1,29 +1,92 @@
-# Ollama provider
+# Astro AI Office
 
-The default provider remains `mock`. To use Ollama, set `AI_PROVIDER=ollama`.
-On Windows, add these values to `.env` (or set them in PowerShell):
+Escritório de agentes de IA: você cria uma tarefa e o escritório planeja, escreve o
+código, testa de verdade em um container isolado, revisa e avisa quando precisa de você.
+
+Agentes: **UI/UX Designer**, **Software Engineer** e **QA Engineer**. O planejador escolhe
+quais entram em cada tarefa (por exemplo: tela/formulário passa pelo designer; API e
+funções vão do engenheiro para o QA).
+
+## Subir o projeto
+
+Pré-requisitos: Docker Desktop e, para IA local, [Ollama](https://ollama.com) com o modelo
+`qwen2.5-coder:3b` (`ollama pull qwen2.5-coder:3b`).
 
 ```powershell
-$env:AI_PROVIDER = "ollama"
-$env:OLLAMA_URL = "http://localhost:11434"
+Copy-Item .env.example .env   # edite os valores
+docker compose up -d --build
 ```
 
-When the app runs in Docker and Ollama runs on the host, set
-`OLLAMA_URL=http://host.docker.internal:11434` in `.env`. The same URL works
-in the Compose `env_file` configuration used by this project.
+- Painel: <http://127.0.0.1:8000/> (o navegador é levado para `/dashboard-ui/`)
+- Documentação da API: <http://127.0.0.1:8000/docs>
 
-Configure `OLLAMA_MODEL` (default `qwen2.5-coder:3b`), `OLLAMA_TIMEOUT`
-(seconds, default `600`), `OLLAMA_MAX_TOKENS` (default `1200`), and
-`OLLAMA_NUM_CTX` (default `8192`). Ollama does not require `OPENAI_API_KEY`.
-Set `OLLAMA_CORRECTION_ENABLED=true` to allow one correction call when the
-software engineer response has quality warnings. It defaults to `false` and
-only applies when `AI_PROVIDER=ollama`.
+Dois containers sobem:
 
-When the `astro-sandbox` container runs the engineer's pytest tests and they
-fail (or pytest stops with an error that has output), and both
-`AI_PROVIDER=ollama` and `OLLAMA_CORRECTION_ENABLED=true` are set, the engineer
-gets one correction call with the pytest output. The corrected code is saved as
-`engenheiro_2.py` (next free name) and tested again. It is adopted only if its
-tests pass and it adds no new quality warning; otherwise the original code is
-kept. The log line `sandbox_correction ... result=adotada|descartada|falhou`
-records the outcome.
+| Container | Função |
+|---|---|
+| `astro-ai-office` | API FastAPI, painel e orquestração |
+| `astro-sandbox` | Roda o pytest do código gerado: sem rede, sem segredos, workspace somente leitura, sem capabilities, limites de CPU/memória/processos |
+
+## Fluxo de uma tarefa
+
+1. **Criar**: pelo painel (seção *Tasks*) ou `POST /tasks`.
+2. **Orquestrar**: botão *Orchestrate* ou `POST /tasks/{id}/orchestrate`.
+3. **Engenheiro**: o código vai para `workspace/task_<id>/engenheiro.py` (nunca é sobrescrito;
+   versões seguintes viram `engenheiro_2.py`...).
+4. **Checagens sem IA**: sintaxe Python, segredos fixos, debug ligado, chamadas perigosas,
+   formulário HTML sem `<form>`/rótulos.
+5. **Sandbox**: o `astro-sandbox` roda o pytest do código Python.
+6. **Correção** (com `OLLAMA_CORRECTION_ENABLED=true`): se as checagens apontarem problemas,
+   ou se o pytest falhar ou não houver testes, o engenheiro recebe uma rodada de correção.
+   A correção só é adotada se melhorar (testes passando, sem aviso novo).
+7. **QA**: recebe o código e o resultado real do pytest. O relatório começa com
+   `Testes automáticos (pytest no sandbox): <status> (<resumo>)`, escrito pelo sistema.
+8. **Decisão**: se o código final continua falhando no pytest, passa do tempo ou não tem
+   testes, a tarefa termina `completed` mas marcada **Needs human** com o motivo.
+9. **Revisão humana**: botões *Approve*/*Reopen* no painel ou
+   `POST /tasks/{id}/review` com `{"action": "approve" | "reopen", "note": "..."}`.
+   *Reopen* volta a tarefa para `pending` para orquestrar de novo.
+
+## Pelo PowerShell
+
+```powershell
+$t = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/tasks -ContentType "application/json" -Body (@{title="Funcao soma"; description="Implementar funcao soma(a,b) em Python"} | ConvertTo-Json)
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/tasks/$($t.id)/orchestrate"
+Invoke-RestMethod "http://127.0.0.1:8000/tasks/$($t.id)/executions"
+docker compose logs --tail 300 | Select-String "sandbox_tests|sandbox_correction|quality_decision"
+```
+
+## Variáveis de ambiente
+
+Veja `.env.example`. Principais:
+
+| Variável | Padrão | Uso |
+|---|---|---|
+| `AI_PROVIDER` | `mock` | `mock`, `ollama` ou `openai` |
+| `OLLAMA_URL` | `http://localhost:11434` | No Docker com Ollama no Windows: `http://host.docker.internal:11434` |
+| `OLLAMA_MODEL` | `qwen2.5-coder:3b` | Modelo do Ollama |
+| `OLLAMA_TIMEOUT` / `OLLAMA_MAX_TOKENS` / `OLLAMA_NUM_CTX` | `600` / `1200` / `8192` | Limites da chamada |
+| `OLLAMA_CORRECTION_ENABLED` | `false` | Liga as rodadas de correção (qualidade e pytest) |
+| `OPENAI_API_KEY` / `OPENAI_MODEL` | — / `gpt-5.5` | Só com `AI_PROVIDER=openai` |
+| `ASTRO_SANDBOX_TESTS` | `false` (o Compose liga) | Envia o código Python ao sandbox |
+| `ASTRO_SANDBOX_WAIT_SECONDS` | `60` | Espera máxima pelo resultado do sandbox |
+
+## Testes
+
+```powershell
+pip install -r requirements.txt -r requirements-dev.txt
+python -m pytest -q
+```
+
+## Logs úteis
+
+| Linha | Significado |
+|---|---|
+| `quality_check_warnings` | Checagens sem IA encontraram problemas |
+| `ollama_correction` | Rodada de correção por qualidade (adotada/descartada/falhou) |
+| `sandbox_tests` | Resultado do pytest no sandbox |
+| `sandbox_correction` | Rodada de correção pelo pytest |
+| `quality_decision` | Tarefa marcada `NEEDS_HUMAN` |
+| `human_review` | Revisão humana (approve/reopen) |
+
+O histórico das histórias está em [docs/backlog.md](docs/backlog.md).
