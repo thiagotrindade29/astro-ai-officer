@@ -9,6 +9,7 @@ from app.memory.storage import (
     get_task,
     get_executions,
     save_execution_sandbox_result,
+    set_execution_output,
     save_task_plan,
     fail_execution_and_task_plan,
     transition_task_and_plan_status,
@@ -259,6 +260,41 @@ def _sandbox_section(sandbox_tests):
     return section
 
 
+_PYTEST_REPORT_PREFIX = "Testes automáticos (pytest no sandbox):"
+
+
+def _stamp_qa_report(task_id, result, prior_executions):
+    """Put the real pytest result at the top of the QA report, without the model.
+
+    Any line where the model wrote its own version is replaced. The stamped report
+    is also stored as the QA execution output. Never raises.
+    """
+    try:
+        tested = next(
+            (item for item in reversed(prior_executions)
+             if item["agent_id"] == "software_engineer" and item.get("sandbox_tests")),
+            None,
+        )
+        if tested is None:
+            return result
+        sandbox = tested["sandbox_tests"]
+        status = sandbox.get("status") or "unavailable"
+        summary = sandbox.get("summary") or status
+        line = f"{_PYTEST_REPORT_PREFIX} {status} ({summary})"
+        body = "\n".join(
+            text for text in str(result.get("response") or "").splitlines()
+            if not text.strip().lower().startswith(_PYTEST_REPORT_PREFIX[:18].lower())
+        ).strip()
+        stamped = f"{line}\n\n{body}" if body else line
+    except Exception:
+        return result
+    try:
+        set_execution_output(_execution_id_for_result(task_id, result), stamped)
+    except Exception:
+        logger.warning("qa_report_stamp_save_failed task_id=%s", task_id)
+    return {**result, "response": stamped}
+
+
 def _orchestration_input(task, agent_id, responsibility, prior_executions):
     if os.getenv("AI_PROVIDER", "mock").lower() == "ollama":
         sections = [
@@ -468,6 +504,8 @@ def _orchestrate_task(task_id):
                         task_id, plan["plan_id"], current_task, agent_input,
                         result, sandbox_result,
                     )
+            if agent_id == "qa_engineer":
+                result = _stamp_qa_report(task_id, result, executions)
             execution = {
                 "agent_id": result["agent_id"],
                 "agent_name": result["agent_name"],

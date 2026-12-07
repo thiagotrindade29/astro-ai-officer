@@ -24,7 +24,9 @@ Critérios de aceite:
 - A execução do engenheiro na resposta de `/orchestrate` traz `sandbox_tests`
   (status, resumo, saída curta).
 - Sem sandbox (desligado, código não Python, sem resposta), nada muda para o QA.
-- As instruções do QA no Ollama mandam copiar o resultado sem alterá-lo.
+- O relatório do QA começa com `Testes automáticos (pytest no sandbox): <status> (<resumo>)`,
+  escrito pelo orquestrador (não pelo modelo) e gravado também no histórico da execução.
+  Ajuste após teste real (tarefa 27): o qwen2.5-coder:3b ignorava a instrução de copiar a linha.
 
 ### S5-04: resultado do pytest no painel e no histórico
 Como quem acompanha o escritório, quero ver no painel e no histórico da tarefa se o

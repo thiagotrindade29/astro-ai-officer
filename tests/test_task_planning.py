@@ -766,6 +766,50 @@ class OrchestratorPlanningTests(unittest.TestCase):
         for bad in (None, "none", True, 999999):
             self.assertFalse(storage.save_execution_sandbox_result(bad, "passed", "", ""))
 
+    def test_qa_report_starts_with_real_pytest_line_in_response_and_history(self):
+        task_id = self.create_pending_task("Implement the backend API")
+        sandbox = {"status": "passed", "summary": "3 passed in 0.02s", "output": ""}
+        with patch.object(orchestrator, "run_agent", self.recording_runner), \
+             patch.object(orchestrator, "_save_and_test_code", return_value=sandbox):
+            result = orchestrator.orchestrate_task(task_id)
+
+        expected = ("Testes automáticos (pytest no sandbox): passed (3 passed in 0.02s)"
+                    "\n\noutput from qa_engineer")
+        self.assertEqual(result["executions"][1]["response"], expected)
+        qa = storage.get_executions(task_id=task_id, agent_id="qa_engineer")[0]
+        self.assertEqual(qa["output"], expected)
+        engineer = self._engineer_executions(task_id)[0]
+        self.assertEqual(engineer["output"], "output from software_engineer")
+
+    def test_qa_report_replaces_models_own_pytest_line(self):
+        report = orchestrator._stamp_qa_report(
+            1,
+            {"agent_id": "qa_engineer", "execution_id": None,
+             "response": "Testes automáticos (pytest no sandbox): failed (inventado)\n"
+                         "Caso 1: soma\nStatus: não executado"},
+            [{"agent_id": "software_engineer",
+              "sandbox_tests": {"status": "passed", "summary": "3 passed"}}],
+        )["response"]
+        self.assertEqual(report, "Testes automáticos (pytest no sandbox): passed (3 passed)"
+                                 "\n\nCaso 1: soma\nStatus: não executado")
+
+    def test_qa_report_is_unchanged_without_sandbox_result(self):
+        task_id = self.create_pending_task("Implement the backend API")
+        with patch.object(orchestrator, "run_agent", self.recording_runner), \
+             patch.object(orchestrator, "_save_and_test_code", return_value=None):
+            result = orchestrator.orchestrate_task(task_id)
+        self.assertEqual(result["executions"][1]["response"], "output from qa_engineer")
+
+    def test_qa_stamp_save_error_keeps_stamped_response_and_completes(self):
+        task_id = self.create_pending_task("Implement the backend API")
+        with patch.object(orchestrator, "run_agent", self.recording_runner), \
+             patch.object(orchestrator, "_save_and_test_code",
+                          return_value={"status": "passed", "summary": "1 passed"}), \
+             patch.object(orchestrator, "set_execution_output", side_effect=RuntimeError("db")):
+            result = orchestrator.orchestrate_task(task_id)
+        self.assertEqual(result["status"], "completed")
+        self.assertTrue(result["executions"][1]["response"].startswith("Testes automáticos"))
+
     def test_full_plan_executes_in_selected_order(self):
         task_id = self.create_pending_task("Design and implement the user interface")
         with patch.object(orchestrator, "run_agent", self.recording_runner):

@@ -577,6 +577,19 @@ def save_execution_sandbox_result(execution_id, status, summary, output):
         return cursor.rowcount > 0
 
 
+def set_execution_output(execution_id, output):
+    """Replace the output of a completed execution. Returns True if saved."""
+    if isinstance(execution_id, bool) or not isinstance(execution_id, int):
+        return False
+    with get_connection() as connection:
+        cursor = connection.execute("""
+            UPDATE agent_executions SET output = ?
+            WHERE id = ? AND status = 'completed'
+        """, (str(output), execution_id))
+        connection.commit()
+        return cursor.rowcount > 0
+
+
 def fail_execution_and_task_plan(
     task_id, execution_id, failure_category, failure_code, error, updated_at
 ):
