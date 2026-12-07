@@ -1,0 +1,72 @@
+"""Ask the isolated astro-sandbox container to run pytest on saved engineer code.
+
+The Astro container never executes generated code: it only drops a request file
+in a shared folder and waits for the sandbox's JSON result. Best effort only.
+"""
+
+import json
+import logging
+import os
+import time
+from pathlib import Path
+
+
+logger = logging.getLogger(__name__)
+
+_DEFAULT_WAIT_SECONDS = 60
+
+
+def sandbox_enabled():
+    return os.getenv("ASTRO_SANDBOX_TESTS", "false").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
+
+def _results_dir():
+    return Path(os.getenv("ASTRO_SANDBOX_RESULTS_DIR", "sandbox_results"))
+
+
+def _wait_seconds():
+    try:
+        return max(1, int(os.getenv("ASTRO_SANDBOX_WAIT_SECONDS", _DEFAULT_WAIT_SECONDS)))
+    except ValueError:
+        return _DEFAULT_WAIT_SECONDS
+
+
+def request_tests(task_id, code_path):
+    """Write task_<id>.request for a saved .py file. Returns False when not applicable."""
+    if code_path is None or Path(code_path).suffix != ".py":
+        return False
+    directory = _results_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / f"task_{task_id}.json").unlink(missing_ok=True)
+    partial = directory / f"task_{task_id}.request.partial"
+    partial.write_text(json.dumps({"file": Path(code_path).name}), encoding="utf-8")
+    os.replace(partial, directory / f"task_{task_id}.request")
+    return True
+
+
+def wait_for_result(task_id, timeout=None, poll=1.0, sleep=time.sleep, clock=time.monotonic):
+    """Return the sandbox result dict, or {"status": "unavailable"} after timeout."""
+    target = _results_dir() / f"task_{task_id}.json"
+    deadline = clock() + (timeout if timeout is not None else _wait_seconds())
+    while True:
+        try:
+            return json.loads(target.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        if clock() >= deadline:
+            return {"status": "unavailable", "summary": "sandbox não respondeu"}
+        sleep(poll)
+
+
+def run_sandbox_tests(task_id, code_path):
+    """Request, wait and log. Returns the result dict, or None when disabled/not Python."""
+    if not sandbox_enabled() or not request_tests(task_id, code_path):
+        return None
+    result = wait_for_result(task_id)
+    logger.warning(
+        "sandbox_tests task_id=%s file=%s status=%s summary=%s",
+        task_id, Path(code_path).name, result.get("status"), result.get("summary", ""),
+    )
+    return result

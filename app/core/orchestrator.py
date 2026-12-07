@@ -18,6 +18,7 @@ from app.core.decision_engine import NEEDS_HUMAN, STOP, decide
 from app.core.planner import create_execution_plan
 from app.core.code_artifacts import save_engineer_code
 from app.core.quality_checks import check_quality, issue_lines
+from app.core.sandbox_tests import run_sandbox_tests
 
 
 logger = logging.getLogger(__name__)
@@ -310,11 +311,17 @@ def _orchestrate_task(task_id):
                     # Quality warnings are advisory and cannot affect orchestration.
                     pass
             if agent_id == "software_engineer":
+                saved_path = None
                 try:
-                    save_engineer_code(task_id, result["response"])
+                    saved_path = save_engineer_code(task_id, result["response"])
                 except Exception:
                     # Saving code is best effort and cannot affect orchestration.
                     logger.warning("code_save_failed task_id=%s", task_id)
+                try:
+                    run_sandbox_tests(task_id, saved_path)
+                except Exception:
+                    # Sandbox tests are advisory and cannot affect orchestration.
+                    logger.warning("sandbox_tests_failed task_id=%s", task_id)
             executions.append({
                 "agent_id": result["agent_id"],
                 "agent_name": result["agent_name"],

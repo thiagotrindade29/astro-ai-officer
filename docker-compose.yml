@@ -13,6 +13,7 @@ services:
       - ./data:/app/data
       - ./logs:/app/logs
       - ./workspace:/app/workspace
+      - ./sandbox_results:/app/sandbox_results
 
     env_file:
       - .env
@@ -20,3 +21,25 @@ services:
     environment:
       - OFFICE_NAME=Astro AI Office
       - OFFICE_ENV=development
+      - ASTRO_SANDBOX_TESTS=true
+
+  # Runs pytest on the engineer's code. Isolated: no network, no secrets (no env_file),
+  # read-only workspace, no Linux capabilities, CPU/memory/process limits.
+  astro-sandbox:
+    build: ./sandbox
+    container_name: astro-sandbox
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    volumes:
+      - ./workspace:/workspace:ro
+      - ./sandbox_results:/results
