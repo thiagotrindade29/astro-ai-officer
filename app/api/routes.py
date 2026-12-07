@@ -5,11 +5,13 @@ from typing import Literal
 from app.core.orchestrator import (
     AgentExecutionFailure,
     TaskNotEligibleError,
+    TaskNotFlaggedError,
     TaskNotFoundError,
     TaskStatusPersistenceError,
     create_task_in_office,
     get_office_plan,
     orchestrate_task,
+    review_task_in_office,
     update_task_in_office,
 )
 from app.agents.errors import ExecutionFailure
@@ -32,6 +34,7 @@ from app.memory.storage import (
 from app.models.schemas import (
     TaskRequest,
     AgentRunRequest,
+    TaskReviewRequest,
     TaskStatusUpdateRequest,
 )
 
@@ -193,6 +196,24 @@ def update_task_status_endpoint(
         )
 
     return task
+
+
+@router.post("/tasks/{task_id}/review")
+def review_task_endpoint(task_id: int, request: TaskReviewRequest):
+    """Human decision for a task flagged NEEDS_HUMAN: approve or reopen."""
+    try:
+        return review_task_in_office(task_id, request.action, request.note)
+    except TaskNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except TaskNotFlaggedError as error:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "task_not_flagged",
+                "message": str(error),
+                "status": error.status,
+            },
+        )
 
 
 @router.post("/tasks/{task_id}/orchestrate")

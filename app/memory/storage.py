@@ -100,8 +100,10 @@ def initialize_database():
         task_columns = {
             row[1] for row in connection.execute("PRAGMA table_info(tasks)")
         }
-        if "needs_human_reason" not in task_columns:
-            connection.execute("ALTER TABLE tasks ADD COLUMN needs_human_reason TEXT")
+        for column in ("needs_human_reason", "human_review", "human_review_note",
+                       "human_reviewed_at"):
+            if column not in task_columns:
+                connection.execute(f"ALTER TABLE tasks ADD COLUMN {column} TEXT")
 
         execution_columns = {
             row[1] for row in connection.execute("PRAGMA table_info(agent_executions)")
@@ -584,12 +586,42 @@ def save_execution_sandbox_result(execution_id, status, summary, output):
 
 
 def set_task_needs_human(task_id, reason):
-    """Flag a task for human review. Returns True if saved."""
+    """Flag a task for human review, or clear the flag with reason=None."""
     with get_connection() as connection:
         cursor = connection.execute(
             "UPDATE tasks SET needs_human_reason = ? WHERE id = ?",
-            (str(reason), task_id),
+            (None if reason is None else str(reason), task_id),
         )
+        connection.commit()
+        return cursor.rowcount > 0
+
+
+REVIEW_ACTIONS = {"approve": "approved", "reopen": "reopened"}
+
+
+def review_task_needs_human(task_id, action, note, reviewed_at):
+    """Resolve a needs-human flag in one transaction.
+
+    approve keeps the status; reopen moves the task back to pending.
+    Returns True when the task was flagged and not in progress.
+    """
+    if action not in REVIEW_ACTIONS:
+        raise ValueError("Review action must be approve or reopen")
+    status_sql = "status = 'pending', updated_at = ?," if action == "reopen" else ""
+    parameters = [reviewed_at] if action == "reopen" else []
+    parameters += [REVIEW_ACTIONS[action], note, reviewed_at, task_id]
+    with get_connection() as connection:
+        cursor = connection.execute(f"""
+            UPDATE tasks
+            SET {status_sql}
+                needs_human_reason = NULL,
+                human_review = ?,
+                human_review_note = ?,
+                human_reviewed_at = ?
+            WHERE id = ?
+              AND needs_human_reason IS NOT NULL
+              AND status != 'in_progress'
+        """, parameters)
         connection.commit()
         return cursor.rowcount > 0
 

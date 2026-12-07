@@ -10,6 +10,7 @@ from app.memory.storage import (
     get_executions,
     save_execution_sandbox_result,
     set_execution_output,
+    review_task_needs_human,
     save_task_plan,
     set_task_needs_human,
     fail_execution_and_task_plan,
@@ -614,6 +615,12 @@ def _orchestrate_task(task_id):
     plan["updated_at"] = completed_at
 
     decision = _sandbox_decision(task_id, executions)
+    if decision is None:
+        try:
+            # A new run without pytest failures clears any stale flag.
+            set_task_needs_human(task_id, None)
+        except Exception:
+            logger.warning("needs_human_clear_failed task_id=%s", task_id)
     response = {
         "task": get_task(task_id),
         "status": "completed",
@@ -684,6 +691,34 @@ def create_task_in_office(title, description):
         "created_at": now,
         "updated_at": now
     }
+
+
+class TaskNotFlaggedError(Exception):
+    def __init__(self, status):
+        self.status = status
+        super().__init__("Task is not flagged for human review or is in progress.")
+
+
+def review_task_in_office(task_id, action, note=None):
+    """Approve or reopen a task flagged NEEDS_HUMAN. Returns the updated task."""
+    task = get_task(task_id)
+    if task is None:
+        raise TaskNotFoundError("Task not found")
+    note = (note or "").strip() or None
+    now = datetime.now(timezone.utc).isoformat()
+    if not review_task_needs_human(task_id, action, note, now):
+        current = get_task(task_id)
+        if current is None:
+            raise TaskNotFoundError("Task not found")
+        raise TaskNotFlaggedError(current["status"])
+    try:
+        logger.warning(
+            "human_review task_id=%s action=%s previous_reason=%s",
+            task_id, action, task.get("needs_human_reason"),
+        )
+    except Exception:
+        pass
+    return get_task(task_id)
 
 
 def update_task_in_office(task_id, status):

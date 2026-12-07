@@ -60,6 +60,22 @@ Critérios de aceite:
   "Needs human" no resumo de tarefas.
 - Erro ao gravar a marcação não muda a orquestração.
 
+### S5-06: revisão humana pela API (aprovar ou reabrir)
+Como responsável pela entrega, quero resolver a marcação "precisa de humano" pela API,
+aprovando o código como está ou reabrindo a tarefa para o escritório tentar de novo.
+
+Critérios de aceite:
+- `POST /tasks/{id}/review` com `{"action": "approve" | "reopen", "note": "..."}`
+  (nota opcional, até 500 caracteres).
+- approve: limpa `needs_human_reason`; a tarefa continua `completed`.
+- reopen: limpa `needs_human_reason` e volta a tarefa para `pending`, na mesma transação;
+  `POST /tasks/{id}/orchestrate` roda de novo com uma nova revisão do plano.
+- A revisão fica registrada em `tasks.human_review`, `human_review_note`,
+  `human_reviewed_at` (migração automática) e no log `human_review task_id=... action=...`.
+- 404 para tarefa inexistente; 409 `task_not_flagged` se a tarefa não está marcada ou
+  está `in_progress`.
+- Ao concluir uma orquestração sem falha de pytest, a marcação antiga é limpa
+  (tarefa reaberta pelo PATCH de status também não fica com motivo velho).
+
 ## Próximas (a priorizar)
-- S5-06: permitir que o humano limpe a marcação (aprovar ou reabrir a tarefa) pela API.
 - S5-07: tratar `no_tests` (engenheiro não escreveu testes) como aviso de qualidade.

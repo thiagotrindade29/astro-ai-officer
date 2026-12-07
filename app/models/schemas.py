@@ -21,6 +21,11 @@ class TaskStatusUpdateRequest(BaseModel):
     ]
 
 
+class TaskReviewRequest(BaseModel):
+    action: Literal["approve", "reopen"]
+    note: str | None = Field(default=None, max_length=500)
+
+
 class TaskResponse(BaseModel):
     id: int
     title: str

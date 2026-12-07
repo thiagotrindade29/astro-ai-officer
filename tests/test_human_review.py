@@ -1,0 +1,140 @@
+import importlib
+import sys
+import tempfile
+import types
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+try:
+    import openai  # noqa: F401
+except ModuleNotFoundError:
+    openai_stub = types.ModuleType("openai")
+    openai_stub.OpenAI = object
+    sys.modules["openai"] = openai_stub
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.core import orchestrator
+from app.memory import storage
+
+REASON = "Os testes pytest do código final continuam falhando."
+
+
+class HumanReviewTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.original_db_path = storage.DB_PATH
+        storage.DB_PATH = Path(self.temp_dir.name) / "office.db"
+        storage.initialize_database()
+        # routes initializes the database on import: only import it with a temp DB.
+        routes = importlib.import_module("app.api.routes")
+        app = FastAPI()
+        app.include_router(routes.router)
+        self.client = TestClient(app)
+
+    def tearDown(self):
+        storage.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def flagged_task(self, status="completed"):
+        now = datetime.now(timezone.utc).isoformat()
+        task_id = storage.create_task("Funcao soma", "Implementar soma", now)
+        if status != "pending":
+            storage.update_task_status(task_id, status, now)
+        storage.set_task_needs_human(task_id, REASON)
+        return task_id
+
+    def review(self, task_id, action, note=None):
+        body = {"action": action}
+        if note is not None:
+            body["note"] = note
+        return self.client.post(f"/tasks/{task_id}/review", json=body)
+
+    def test_approve_clears_flag_keeps_completed_and_records_review(self):
+        task_id = self.flagged_task()
+        with patch.object(orchestrator.logger, "warning") as warning:
+            response = self.review(task_id, "approve", "  revisei, soma ok  ")
+
+        self.assertEqual(response.status_code, 200)
+        task = response.json()
+        self.assertEqual(task["status"], "completed")
+        self.assertIsNone(task["needs_human_reason"])
+        self.assertEqual(task["human_review"], "approved")
+        self.assertEqual(task["human_review_note"], "revisei, soma ok")
+        self.assertTrue(task["human_reviewed_at"])
+        warning.assert_any_call(
+            "human_review task_id=%s action=%s previous_reason=%s",
+            task_id, "approve", REASON,
+        )
+
+    def test_reopen_moves_task_to_pending_and_it_can_be_orchestrated_again(self):
+        now = datetime.now(timezone.utc).isoformat()
+        task_id = storage.create_task("Implement the backend API", "Soma", now)
+        with patch.dict("os.environ", {"AI_PROVIDER": "mock"}), \
+             patch.object(orchestrator, "run_agent", side_effect=self.fake_agent), \
+             patch.object(orchestrator, "_save_and_test_code",
+                          return_value={"status": "failed", "summary": "1 failed"}):
+            first = orchestrator.orchestrate_task(task_id)
+        self.assertEqual(first["decision"]["decision"], "NEEDS_HUMAN")
+
+        response = self.review(task_id, "reopen")
+
+        self.assertEqual(response.status_code, 200)
+        task = response.json()
+        self.assertEqual(task["status"], "pending")
+        self.assertIsNone(task["needs_human_reason"])
+        self.assertEqual(task["human_review"], "reopened")
+        self.assertIsNone(task["human_review_note"])
+
+        with patch.dict("os.environ", {"AI_PROVIDER": "mock"}), \
+             patch.object(orchestrator, "run_agent", side_effect=self.fake_agent), \
+             patch.object(orchestrator, "_save_and_test_code",
+                          return_value={"status": "passed", "summary": "3 passed"}):
+            result = orchestrator.orchestrate_task(task_id)
+        self.assertEqual(result["status"], "completed")
+        self.assertNotIn("decision", result)
+        self.assertEqual(len(storage.get_task_plan_revisions(task_id)), 2)
+
+    @staticmethod
+    def fake_agent(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+        return {"agent_id": agent_id, "agent_name": agent_id, "provider": "mock",
+                "model": "mock", "status": "completed", "response": f"out {agent_id}"}
+
+    def test_review_rejects_unflagged_in_progress_and_missing_tasks(self):
+        now = datetime.now(timezone.utc).isoformat()
+        plain = storage.create_task("Sem marca", "Nada a revisar", now)
+        running = self.flagged_task(status="in_progress")
+
+        for task_id in (plain, running):
+            with self.subTest(task_id=task_id):
+                response = self.review(task_id, "approve")
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(response.json()["detail"]["code"], "task_not_flagged")
+        self.assertEqual(storage.get_task(running)["needs_human_reason"], REASON)
+        self.assertEqual(self.review(999999, "approve").status_code, 404)
+
+    def test_review_validates_action_and_note_length(self):
+        task_id = self.flagged_task()
+        self.assertEqual(self.review(task_id, "delete").status_code, 422)
+        self.assertEqual(self.review(task_id, "approve", "x" * 501).status_code, 422)
+        self.assertEqual(storage.get_task(task_id)["needs_human_reason"], REASON)
+
+    def test_second_review_is_rejected_after_flag_is_cleared(self):
+        task_id = self.flagged_task()
+        self.assertEqual(self.review(task_id, "approve").status_code, 200)
+        self.assertEqual(self.review(task_id, "reopen").status_code, 409)
+        self.assertEqual(storage.get_task(task_id)["status"], "completed")
+
+    def test_orchestration_without_pytest_failure_clears_stale_flag(self):
+        task_id = self.flagged_task(status="pending")
+        with patch.object(orchestrator, "run_agent", side_effect=self.fake_agent), \
+             patch.object(orchestrator, "_save_and_test_code", return_value=None):
+            orchestrator.orchestrate_task(task_id)
+        self.assertIsNone(storage.get_task(task_id)["needs_human_reason"])
+
+
+if __name__ == "__main__":
+    unittest.main()
