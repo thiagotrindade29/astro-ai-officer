@@ -150,6 +150,52 @@ def _security_warnings(response):
     return warnings
 
 
+_SECRET_LITERAL = re.compile(
+    r"(?i)(?P<name>(?:\w*(?:secret|passw(?:or)?d|senha|token|api_?key)\w*))"
+    r"(?P<sep>['\"]?\]?\s*[:=]\s*)(?P<literal>['\"][^'\"\s]{3,}['\"])"
+)
+_DEBUG_TRUE = re.compile(r"(?i)\b(debug\s*=\s*)true\b")
+
+
+def _fixed_line(code, line):
+    """Return the corrected line for a static issue, or None when there is no safe rewrite."""
+    if code == "DEBUG_ENABLED":
+        return _DEBUG_TRUE.sub(lambda m: f"{m.group(1)}False", line)
+    if code == "HARDCODED_SECRET":
+        return _SECRET_LITERAL.sub(
+            lambda m: f'{m.group("name")}{m.group("sep")}os.environ.get("{m.group("name").upper()}")',
+            line,
+        )
+    return None
+
+
+_LINE_PATTERNS = {
+    "HARDCODED_SECRET": _HARDCODED_SECRET,
+    "DEBUG_ENABLED": _DEBUG_ENABLED,
+    "DANGEROUS_CALL": _DANGEROUS_CALL,
+}
+
+
+def issue_lines(response, codes, limit=5):
+    """List (code, line, fixed_line) for the lines that triggered security warnings.
+
+    fixed_line is None when the line must be rewritten by hand (DANGEROUS_CALL).
+    """
+    found = []
+    for line in str(response or "").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        for code in codes:
+            pattern = _LINE_PATTERNS.get(code)
+            if pattern and pattern.search(stripped):
+                found.append((code, stripped, _fixed_line(code, stripped)))
+                break
+        if len(found) >= limit:
+            break
+    return found
+
+
 def _python_syntax_warnings(response):
     """compile() only parses the code; it does not run it."""
     block = extract_code_block(response)

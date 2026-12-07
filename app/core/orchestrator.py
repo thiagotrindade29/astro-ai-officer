@@ -17,7 +17,7 @@ from app.agents.errors import ExecutionFailure
 from app.core.decision_engine import NEEDS_HUMAN, STOP, decide
 from app.core.planner import create_execution_plan
 from app.core.code_artifacts import save_engineer_code
-from app.core.quality_checks import check_quality
+from app.core.quality_checks import check_quality, issue_lines
 
 
 logger = logging.getLogger(__name__)
@@ -36,18 +36,30 @@ def _correction_input(task, previous_response, warning_codes):
         "HTML_INPUT_WITHOUT_FORM": "Coloque os campos de e-mail, senha e texto dentro de um <form>.",
         "HTML_INPUT_WITHOUT_LABEL": "Associe cada campo visível a um rótulo acessível.",
         "PYTHON_SYNTAX_ERROR": "Corrija o erro de sintaxe do código Python.",
-        "HARDCODED_SECRET": "Não deixe senha, token ou chave fixos no código; leia de variável de ambiente.",
-        "DEBUG_ENABLED": "Não ligue o modo debug no código entregue.",
+        "HARDCODED_SECRET": "Não deixe senha, token ou chave fixos no código; leia de variável de ambiente com os.environ.get (e importe os).",
+        "DEBUG_ENABLED": "Não ligue o modo debug no código entregue (nem em comentários).",
         "DANGEROUS_CALL": "Não use eval, exec, os.system, shell=True nem pickle.loads.",
     }
     problems = "\n".join(
         f"- {descriptions[code]}" for code in warning_codes if code in descriptions
+    )
+    replacements = []
+    for _code, line, fixed in issue_lines(previous_response, warning_codes):
+        if fixed and fixed != line:
+            replacements.append(f"- Troque: {line}\n  Por: {fixed}")
+        else:
+            replacements.append(f"- Reescreva sem esta chamada: {line}")
+    lines_section = (
+        "Linhas que precisam mudar (use exatamente a versão corrigida):\n"
+        + "\n".join(replacements) + "\n\n"
+        if replacements else ""
     )
     return (
         f"Título: {task['title']}\n\n"
         f"Descrição: {task['description']}\n\n"
         f"Resposta anterior do engenheiro:\n{previous_response}\n\n"
         f"Problemas encontrados:\n{problems}\n\n"
+        f"{lines_section}"
         "Corrija os problemas e devolva o código completo dentro de um único bloco de código."
     )
 

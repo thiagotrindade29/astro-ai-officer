@@ -1,6 +1,6 @@
 import unittest
 
-from app.core.quality_checks import check_quality
+from app.core.quality_checks import check_quality, issue_lines
 
 
 class QualityChecksTests(unittest.TestCase):
@@ -142,6 +142,36 @@ class SecurityAndSyntaxChecksTests(unittest.TestCase):
     def test_security_checks_only_apply_to_software_engineer(self):
         response = "```python\napp.run(debug=True)\n```"
         self.assertNotIn("DEBUG_ENABLED", check_quality("ui_ux_designer", "x", response))
+
+
+class IssueLinesTests(unittest.TestCase):
+    def test_debug_line_gets_false_rewrite(self):
+        response = "```python\nif __name__ == '__main__':\n    app.run(debug=True)\n```"
+        self.assertEqual(
+            issue_lines(response, ["DEBUG_ENABLED"]),
+            [("DEBUG_ENABLED", "app.run(debug=True)", "app.run(debug=False)")],
+        )
+
+    def test_secret_line_gets_environment_rewrite(self):
+        response = "app.config['SECRET_KEY'] = 'seu_chave_secreta'"
+        [(code, line, fixed)] = issue_lines(response, ["HARDCODED_SECRET"])
+        self.assertEqual(code, "HARDCODED_SECRET")
+        self.assertEqual(fixed, "app.config['SECRET_KEY'] = os.environ.get(\"SECRET_KEY\")")
+        self.assertEqual(check_quality("software_engineer", "x", f"```python\n{fixed}\n```"), [])
+
+    def test_dangerous_call_has_no_automatic_rewrite(self):
+        self.assertEqual(
+            issue_lines("resultado = eval(dado)", ["DANGEROUS_CALL"]),
+            [("DANGEROUS_CALL", "resultado = eval(dado)", None)],
+        )
+
+    def test_only_requested_codes_and_no_comment_lines(self):
+        response = "# app.run(debug=True)\npassword = 'admin123'\napp.run(debug=True)"
+        self.assertEqual(
+            issue_lines(response, ["DEBUG_ENABLED"]),
+            [("DEBUG_ENABLED", "app.run(debug=True)", "app.run(debug=False)")],
+        )
+        self.assertEqual(issue_lines(response, ["ECHOED_INPUT"]), [])
 
 
 if __name__ == "__main__":

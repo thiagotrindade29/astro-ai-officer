@@ -410,6 +410,28 @@ class OrchestratorPlanningTests(unittest.TestCase):
                     )
                 self.assertEqual(storage.get_task(task_id)["status"], "completed")
 
+    def test_correction_prompt_cites_offending_lines_with_fix(self):
+        previous = (
+            "```python\n"
+            "app.config['SECRET_KEY'] = 'seu_chave_secreta'\n"
+            "app.run(debug=True)\n"
+            "```"
+        )
+        prompt = orchestrator._correction_input(
+            {"title": "API", "description": "Login"},
+            previous,
+            ["HARDCODED_SECRET", "DEBUG_ENABLED"],
+        )
+        self.assertIn("Linhas que precisam mudar", prompt)
+        self.assertIn("- Troque: app.run(debug=True)\n  Por: app.run(debug=False)", prompt)
+        self.assertIn("Por: app.config['SECRET_KEY'] = os.environ.get(\"SECRET_KEY\")", prompt)
+
+    def test_correction_prompt_without_security_codes_has_no_lines_section(self):
+        prompt = orchestrator._correction_input(
+            {"title": "API", "description": "Login"}, "texto", ["MISSING_CODE_BLOCK"],
+        )
+        self.assertNotIn("Linhas que precisam mudar", prompt)
+
     def test_correction_prompt_describes_all_engineer_warnings_in_portuguese(self):
         prompt = orchestrator._correction_input(
             {"title": "Cadastro", "description": "Criar formulário"},
