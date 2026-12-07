@@ -190,4 +190,15 @@ Critérios de aceite:
 - Teste real: reorquestrar "Validar CPF" com o Ollama e registrar o resultado aqui.
 - Modelo maior continua opcional (`OLLAMA_MODEL`); o README cita a troca.
 
+Resultado do teste real (07/12/2026), mesma tarefa "Validar CPF":
+
+| Tarefa | Modelo | Resultado |
+|---|---|---|
+| 32 | qwen2.5-coder:3b | seguiu a instrução, mas gerou o CPF "por sorteio" num `while True` sem fim: `timeout` (levou à correção no timeout) |
+| 33 | qwen2.5-coder:3b | ignorou a instrução e digitou `123.456.789-00` (inválido); correção descartada, `NEEDS_HUMAN` |
+| 34 | qwen2.5-coder:7b | algoritmo correto, exemplos certos (`12345678909` válido, `11144455566` inválido), `3 passed` sem correção; ~5,5 min no total |
+
+Conclusão: a instrução ajuda pouco no 3b; o 7b resolve a tarefa. A rede de segurança
+(correção + `NEEDS_HUMAN`) funcionou nos casos do 3b.
+
 ## Próximas (ideias)
