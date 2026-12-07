@@ -18,3 +18,12 @@ Configure `OLLAMA_MODEL` (default `qwen2.5-coder:3b`), `OLLAMA_TIMEOUT`
 Set `OLLAMA_CORRECTION_ENABLED=true` to allow one correction call when the
 software engineer response has quality warnings. It defaults to `false` and
 only applies when `AI_PROVIDER=ollama`.
+
+When the `astro-sandbox` container runs the engineer's pytest tests and they
+fail (or pytest stops with an error that has output), and both
+`AI_PROVIDER=ollama` and `OLLAMA_CORRECTION_ENABLED=true` are set, the engineer
+gets one correction call with the pytest output. The corrected code is saved as
+`engenheiro_2.py` (next free name) and tested again. It is adopted only if its
+tests pass and it adds no new quality warning; otherwise the original code is
+kept. The log line `sandbox_correction ... result=adotada|descartada|falhou`
+records the outcome.

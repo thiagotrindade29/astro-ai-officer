@@ -89,6 +89,92 @@ def _log_correction(task_id, execution_id, outcome, before, after):
         pass
 
 
+def _save_and_test_code(task_id, response):
+    """Save the engineer's code and run pytest in the sandbox. Never raises."""
+    saved_path = None
+    try:
+        saved_path = save_engineer_code(task_id, response)
+    except Exception:
+        # Saving code is best effort and cannot affect orchestration.
+        logger.warning("code_save_failed task_id=%s", task_id)
+    try:
+        return run_sandbox_tests(task_id, saved_path)
+    except Exception:
+        # Sandbox tests are advisory and cannot affect orchestration.
+        logger.warning("sandbox_tests_failed task_id=%s", task_id)
+        return None
+
+
+def _needs_pytest_correction(sandbox_result):
+    """Failed tests, or a pytest error with output (e.g. import/collection error)."""
+    if not isinstance(sandbox_result, dict):
+        return False
+    status = sandbox_result.get("status")
+    return status == "failed" or (
+        status == "error" and bool(str(sandbox_result.get("output") or "").strip())
+    )
+
+
+def _pytest_correction_input(task, previous_response, sandbox_result):
+    summary = sandbox_result.get("summary") or sandbox_result.get("status")
+    output = str(sandbox_result.get("output") or "").strip()
+    return (
+        f"Título: {task['title']}\n\n"
+        f"Descrição: {task['description']}\n\n"
+        f"Resposta anterior do engenheiro:\n{previous_response}\n\n"
+        f"Os testes pytest do seu código falharam ({summary}).\n"
+        f"Saída do pytest:\n{output}\n\n"
+        "Corrija o código para que os testes passem. "
+        "Não apague nem enfraqueça os testes que estão corretos. "
+        "Devolva o código completo, com os testes, dentro de um único bloco de código."
+    )
+
+
+def _pytest_correction(task_id, plan_id, task, agent_input, result, sandbox_result):
+    """One engineer correction round driven by pytest output.
+
+    The correction is adopted only when its own pytest run passes and it adds no
+    new quality warning. Any error keeps the original result.
+    """
+    status_before = sandbox_result.get("status")
+    status_after = "none"
+    correction_id = "none"
+    try:
+        correction = run_agent(
+            agent_id="software_engineer",
+            task=_pytest_correction_input(task, result["response"], sandbox_result),
+            task_id=task_id,
+            plan_id=plan_id,
+            orchestration=False,
+        )
+        correction_id = _execution_id_for_result(task_id, correction)
+        after = _save_and_test_code(task_id, correction["response"])
+        status_after = (after or {}).get("status") or "none"
+        before_codes = set(check_quality("software_engineer", agent_input, result["response"]))
+        after_codes = set(check_quality("software_engineer", agent_input, correction["response"]))
+        if status_after == "passed" and after_codes.issubset(before_codes):
+            result = {
+                **result,
+                "response": correction["response"],
+                "execution_id": correction_id,
+            }
+            outcome = "adotada"
+        else:
+            outcome = "descartada"
+    except Exception as correction_error:
+        correction_id = getattr(correction_error, "execution_id", None) or correction_id
+        outcome = "falhou"
+    try:
+        logger.warning(
+            "sandbox_correction task_id=%s execution_id=%s result=%s "
+            "status_before=%s status_after=%s",
+            task_id, correction_id, outcome, status_before, status_after,
+        )
+    except Exception:
+        pass
+    return result
+
+
 class TaskNotFoundError(Exception):
     pass
 
@@ -311,17 +397,16 @@ def _orchestrate_task(task_id):
                     # Quality warnings are advisory and cannot affect orchestration.
                     pass
             if agent_id == "software_engineer":
-                saved_path = None
-                try:
-                    saved_path = save_engineer_code(task_id, result["response"])
-                except Exception:
-                    # Saving code is best effort and cannot affect orchestration.
-                    logger.warning("code_save_failed task_id=%s", task_id)
-                try:
-                    run_sandbox_tests(task_id, saved_path)
-                except Exception:
-                    # Sandbox tests are advisory and cannot affect orchestration.
-                    logger.warning("sandbox_tests_failed task_id=%s", task_id)
+                sandbox_result = _save_and_test_code(task_id, result["response"])
+                if (
+                    _needs_pytest_correction(sandbox_result)
+                    and os.getenv("AI_PROVIDER", "mock").lower() == "ollama"
+                    and _ollama_correction_enabled()
+                ):
+                    result = _pytest_correction(
+                        task_id, plan["plan_id"], current_task, agent_input,
+                        result, sandbox_result,
+                    )
             executions.append({
                 "agent_id": result["agent_id"],
                 "agent_name": result["agent_name"],

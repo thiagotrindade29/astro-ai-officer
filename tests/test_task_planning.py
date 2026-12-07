@@ -543,6 +543,130 @@ class OrchestratorPlanningTests(unittest.TestCase):
         self.assertEqual(storage.get_task_plan(task_id)["status"], "completed")
         self.assertEqual(result["executions"][0]["response"], "original code")
 
+    def _run_with_sandbox(self, sandbox_statuses, quality=None, env=None):
+        """Orchestrate an engineer+QA task with faked sandbox results in order."""
+        self.calls = []
+        task_id = self.create_pending_task("Implement the backend API")
+        answers = iter(["original code", "corrected code", "qa output"])
+
+        def run(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+            self.calls.append((agent_id, task, orchestration))
+            return {"agent_id": agent_id, "agent_name": agent_id,
+                    "provider": "ollama", "model": "test", "status": "completed",
+                    "response": next(answers), "execution_id": len(self.calls)}
+
+        statuses = iter(sandbox_statuses)
+        tested = []
+
+        def fake_sandbox(_task_id, _response):
+            tested.append(_response)
+            status = next(statuses)
+            if status is None:
+                return None
+            return {"status": status, "summary": f"1 {status}",
+                    "output": "E   assert -1 == 5" if status != "passed" else ""}
+
+        environ = {"AI_PROVIDER": "ollama", "OLLAMA_CORRECTION_ENABLED": "true"}
+        environ.update(env or {})
+        with patch.dict("os.environ", environ, clear=True), \
+             patch.object(orchestrator, "run_agent", side_effect=run), \
+             patch.object(orchestrator, "_save_and_test_code", side_effect=fake_sandbox), \
+             patch.object(orchestrator, "check_quality",
+                          side_effect=quality or (lambda _a, _i, _r: [])), \
+             patch.object(orchestrator.logger, "warning") as warning:
+            result = orchestrator.orchestrate_task(task_id)
+        return task_id, result, tested, warning
+
+    def test_pytest_failure_triggers_one_correction_and_adopts_when_it_passes(self):
+        task_id, result, tested, warning = self._run_with_sandbox(["failed", "passed"])
+
+        self.assertEqual([call[0] for call in self.calls],
+                         ["software_engineer", "software_engineer", "qa_engineer"])
+        self.assertFalse(self.calls[1][2])
+        self.assertIn("Saída do pytest:\nE   assert -1 == 5", self.calls[1][1])
+        self.assertIn("original code", self.calls[1][1])
+        self.assertEqual(tested, ["original code", "corrected code"])
+        self.assertEqual(result["executions"][0]["response"], "corrected code")
+        self.assertEqual(result["executions"][0]["execution_id"], 2)
+        self.assertIn("corrected code", self.calls[2][1])
+        warning.assert_any_call(
+            "sandbox_correction task_id=%s execution_id=%s result=%s "
+            "status_before=%s status_after=%s",
+            task_id, 2, "adotada", "failed", "passed",
+        )
+        self.assertEqual(storage.get_task(task_id)["status"], "completed")
+
+    def test_pytest_correction_is_discarded_when_still_failing_or_adds_warnings(self):
+        def worse_quality(_agent, _input, response):
+            return ["DANGEROUS_CALL"] if response == "corrected code" else []
+
+        for statuses, quality in ((["failed", "failed"], None),
+                                  (["failed", None], None),
+                                  (["error", "passed"], worse_quality)):
+            with self.subTest(statuses=statuses):
+                task_id, result, _tested, warning = self._run_with_sandbox(statuses, quality)
+                self.assertEqual(len(self.calls), 3)
+                self.assertEqual(result["executions"][0]["response"], "original code")
+                self.assertIn("original code", self.calls[2][1])
+                warning.assert_any_call(
+                    "sandbox_correction task_id=%s execution_id=%s result=%s "
+                    "status_before=%s status_after=%s",
+                    task_id, 2, "descartada", statuses[0], statuses[1] or "none",
+                )
+
+    def test_pytest_correction_is_skipped_when_not_needed_or_disabled(self):
+        cases = (
+            (["passed"], {}),
+            (["no_tests"], {}),
+            (["unavailable"], {}),
+            ([None], {}),
+            (["failed"], {"OLLAMA_CORRECTION_ENABLED": "false"}),
+            (["failed"], {"AI_PROVIDER": "mock"}),
+        )
+        for statuses, env in cases:
+            with self.subTest(statuses=statuses, env=env):
+                _task_id, result, tested, _warning = self._run_with_sandbox(statuses, env=env)
+                self.assertEqual([call[0] for call in self.calls],
+                                 ["software_engineer", "qa_engineer"])
+                self.assertEqual(len(tested), 1)
+
+    def test_pytest_error_without_output_does_not_trigger_correction(self):
+        self.assertFalse(orchestrator._needs_pytest_correction(
+            {"status": "error", "summary": "pedido inválido", "output": ""}))
+        self.assertTrue(orchestrator._needs_pytest_correction(
+            {"status": "error", "output": "ImportError while importing"}))
+        self.assertFalse(orchestrator._needs_pytest_correction(None))
+
+    def test_pytest_correction_error_keeps_original_and_completes_task(self):
+        task_id = self.create_pending_task("Implement the backend API")
+        self.calls = []
+
+        def run(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+            self.calls.append(agent_id)
+            if "Saída do pytest" in task:
+                raise RuntimeError("provider down")
+            return {"agent_id": agent_id, "agent_name": agent_id,
+                    "provider": "ollama", "model": "test", "status": "completed",
+                    "response": "original code" if agent_id == "software_engineer" else "qa",
+                    "execution_id": len(self.calls)}
+
+        with patch.dict("os.environ", {"AI_PROVIDER": "ollama",
+            "OLLAMA_CORRECTION_ENABLED": "true"}, clear=True), \
+             patch.object(orchestrator, "run_agent", side_effect=run), \
+             patch.object(orchestrator, "check_quality", return_value=[]), \
+             patch.object(orchestrator, "_save_and_test_code",
+                          return_value={"status": "failed", "output": "E assert"}), \
+             patch.object(orchestrator.logger, "warning") as warning:
+            result = orchestrator.orchestrate_task(task_id)
+
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["executions"][0]["response"], "original code")
+        warning.assert_any_call(
+            "sandbox_correction task_id=%s execution_id=%s result=%s "
+            "status_before=%s status_after=%s",
+            task_id, "none", "falhou", "failed", "none",
+        )
+
     def test_full_plan_executes_in_selected_order(self):
         task_id = self.create_pending_task("Design and implement the user interface")
         with patch.object(orchestrator, "run_agent", self.recording_runner):
