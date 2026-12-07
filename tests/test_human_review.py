@@ -136,5 +136,34 @@ class HumanReviewTests(unittest.TestCase):
         self.assertIsNone(storage.get_task(task_id)["needs_human_reason"])
 
 
+class RootRouteTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.original_db_path = storage.DB_PATH
+        storage.DB_PATH = Path(self.temp_dir.name) / "office.db"
+        main = importlib.import_module("app.main")
+        self.client = TestClient(main.app)
+
+    def tearDown(self):
+        storage.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def test_browser_is_redirected_to_dashboard(self):
+        response = self.client.get("/", headers={"Accept": "text/html,*/*"},
+                                   follow_redirects=False)
+        self.assertEqual(response.status_code, 307)
+        self.assertEqual(response.headers["location"], "/dashboard-ui/")
+
+    def test_api_client_keeps_json_status(self):
+        response = self.client.get("/", headers={"Accept": "application/json"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "online")
+
+    def test_dashboard_page_has_tasks_section(self):
+        page = self.client.get("/dashboard-ui/").text
+        for marker in ('id="tasks"', 'id="task-form"', 'id="tasks-body"'):
+            self.assertIn(marker, page)
+
+
 if __name__ == "__main__":
     unittest.main()

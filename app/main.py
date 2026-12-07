@@ -1,7 +1,8 @@
 
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from app.api.routes import router
 
@@ -20,7 +21,10 @@ app.mount(
 
 
 @app.get("/")
-def root():
+def root(request: Request):
+    # Browsers land on the dashboard; API clients keep the JSON status.
+    if "text/html" in request.headers.get("accept", ""):
+        return RedirectResponse("/dashboard-ui/", status_code=307)
     return {
         "office": "Astro AI Office",
         "status": "online",

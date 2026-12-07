@@ -19,6 +19,7 @@
       <nav class="nav-list">
         <a class="nav-item active" href="#overview" aria-label="Overview"><span class="nav-icon">◫</span>Overview</a>
         <a class="nav-item" href="#agents" aria-label="Agents"><span class="nav-icon">◉</span>Agents<span class="nav-count" id="nav-agent-count">—</span></a>
+        <a class="nav-item" href="#tasks" aria-label="Tasks"><span class="nav-icon">☰</span>Tasks<span class="nav-count" id="nav-task-count">—</span></a>
         <a class="nav-item" href="#activity" aria-label="Activity"><span class="nav-icon">↗</span>Activity</a>
       </nav>
 
@@ -77,6 +78,25 @@
           <div class="section-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span>TEAM STATUS</div><h2>Agents monitoring</h2><p>Registered agents and their latest observed activity.</p></div><span class="section-count" id="agent-section-count">— agents</span></div>
           <div class="agent-grid" id="agent-grid"><div class="agent-skeleton"></div><div class="agent-skeleton"></div><div class="agent-skeleton"></div></div>
           <div class="section-error hidden" id="agents-error"></div>
+        </section>
+
+        <section class="section-block" id="tasks">
+          <div class="section-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span>WORK QUEUE</div><h2>Tasks</h2><p>Create, orchestrate and review office tasks.</p></div><span class="section-count" id="task-section-count">— tasks</span></div>
+          <div class="panel task-panel">
+            <form class="task-form" id="task-form" autocomplete="off">
+              <label for="task-title">Title</label>
+              <input id="task-title" name="title" required minlength="3" maxlength="200" placeholder="Funcao soma">
+              <label for="task-description">Description</label>
+              <textarea id="task-description" name="description" required minlength="3" maxlength="5000" rows="2" placeholder="Implementar funcao soma(a,b) em Python"></textarea>
+              <button class="refresh-button task-submit" id="task-submit" type="submit">Create task</button>
+            </form>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>ID</th><th>TASK</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
+                <tbody id="tasks-body"><tr><td colspan="4"><div class="table-loading"><span class="spinner"></span>Loading tasks…</div></td></tr></tbody>
+              </table>
+            </div>
+          </div>
         </section>
 
         <section class="section-block activity-section" id="activity">

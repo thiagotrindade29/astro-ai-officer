@@ -1,7 +1,9 @@
-import { dashboardApi } from "./api.js";
+import { dashboardApi, tasksApi } from "./api.js";
 
 const ACTIVITY_PAGE_SIZE = 8;
 const REFRESH_INTERVAL_MS = 5_000;
+const TASKS_SHOWN = 20;
+const orchestrating = new Set();
 let activityOffset = 0;
 let activityHasMore = false;
 let toastTimer;
@@ -134,6 +136,90 @@ function renderActivity(data) {
   }).join("");
 }
 
+function taskActions(task) {
+  const id = escapeHtml(task.id);
+  if (orchestrating.has(task.id)) {
+    return '<span class="muted-value"><span class="spinner"></span> Orchestrating…</span>';
+  }
+  const buttons = [];
+  if (task.status === "pending") {
+    buttons.push(`<button class="task-action" type="button" data-action="orchestrate" data-task="${id}">Orchestrate</button>`);
+  }
+  if (task.needs_human_reason) {
+    buttons.push(`<button class="task-action approve" type="button" data-action="approve" data-task="${id}">Approve</button>`);
+    buttons.push(`<button class="task-action reopen" type="button" data-action="reopen" data-task="${id}">Reopen</button>`);
+  }
+  return buttons.length ? buttons.join("") : '<span class="muted-value">—</span>';
+}
+
+let lastTasksSignature = "";
+
+function renderTasks(tasks) {
+  // Re-render only on change, so buttons are not replaced under the user's click.
+  const signature = JSON.stringify([tasks.slice(0, TASKS_SHOWN), [...orchestrating]]);
+  if (signature === lastTasksSignature && $("#tasks-body").dataset.loaded) return;
+  lastTasksSignature = signature;
+  $("#tasks-body").dataset.loaded = "true";
+  $("#task-section-count").textContent = `${tasks.length} tasks`;
+  $("#nav-task-count").textContent = tasks.length;
+  if (!tasks.length) {
+    $("#tasks-body").innerHTML = '<tr><td colspan="4"><div class="empty-state table-empty"><span class="empty-icon">☰</span><strong>No tasks yet</strong><span>Create a task above to start.</span></div></td></tr>';
+    return;
+  }
+  $("#tasks-body").innerHTML = tasks.slice(0, TASKS_SHOWN).map((task) => {
+    const status = orchestrating.has(task.id) ? "in_progress" : (task.status ?? "unknown");
+    const flag = task.needs_human_reason
+      ? `<span class="mini-status needs-human-badge" title="${escapeHtml(task.needs_human_reason)}">Needs human · ${escapeHtml(task.needs_human_reason)}</span>`
+      : task.human_review
+        ? `<span class="mini-status review-badge">Human review: ${escapeHtml(task.human_review)}</span>`
+        : "";
+    return `<tr><td><span class="task-reference">#${escapeHtml(task.id)}</span></td><td><div class="task-cell"><strong>${escapeHtml(task.title)}</strong><small>${escapeHtml(task.description)}</small></div></td><td><span class="status-pill table-status ${statusClass(status)}"><i></i>${escapeHtml(status.replace("_", " "))}</span>${flag}</td><td><div class="task-actions">${taskActions(task)}</div></td></tr>`;
+  }).join("");
+}
+
+async function loadTasks() {
+  try {
+    renderTasks(await tasksApi.list());
+  } catch (error) {
+    if (!$("#tasks-body").dataset.loaded) {
+      $("#tasks-body").innerHTML = '<tr><td colspan="4"><div class="inline-error">Tasks are unavailable. Use Refresh to try again.</div></td></tr>';
+    }
+    console.error("Tasks refresh failed", error);
+  }
+}
+
+async function orchestrateTask(taskId) {
+  orchestrating.add(taskId);
+  await loadTasks();
+  showToast(`Task #${taskId}: orchestration started. This can take a few minutes.`);
+  try {
+    const result = await tasksApi.orchestrate(taskId);
+    showToast(result.decision
+      ? `Task #${taskId} completed and needs human review: ${result.decision.reason}`
+      : `Task #${taskId} completed.`);
+  } catch (error) {
+    showToast(`Task #${taskId} failed: ${error.message}`);
+  } finally {
+    orchestrating.delete(taskId);
+    loadDashboard({ quiet: true });
+  }
+}
+
+async function reviewTask(taskId, action) {
+  const label = action === "approve" ? "Approve" : "Reopen";
+  const note = window.prompt(`${label} task #${taskId}. Optional note:`, "");
+  if (note === null) return;
+  try {
+    await tasksApi.review(taskId, action, note.trim().slice(0, 500));
+    showToast(action === "approve"
+      ? `Task #${taskId} approved.`
+      : `Task #${taskId} reopened. Use Orchestrate to run it again.`);
+  } catch (error) {
+    showToast(`Review failed: ${error.message}`);
+  }
+  loadDashboard({ quiet: true });
+}
+
 async function loadDashboard({ keepPage = true, quiet = false } = {}) {
   if (isRefreshing) return;
   isRefreshing = true;
@@ -146,6 +232,7 @@ async function loadDashboard({ keepPage = true, quiet = false } = {}) {
     renderOverview(snapshot.overview);
     renderAgents(snapshot.agents);
     renderActivity(snapshot.activity);
+    await loadTasks();
     $("#agents-error").classList.add("hidden");
     $("#activity-error").classList.add("hidden");
     $("#dashboard-error").classList.add("hidden");
@@ -173,6 +260,36 @@ async function loadDashboard({ keepPage = true, quiet = false } = {}) {
   }
 }
 
+$("#task-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const title = $("#task-title").value.trim();
+  const description = $("#task-description").value.trim();
+  if (title.length < 3 || description.length < 3) {
+    showToast("Title and description need at least 3 characters.");
+    return;
+  }
+  const submit = $("#task-submit");
+  submit.disabled = true;
+  try {
+    const task = await tasksApi.create(title, description);
+    event.target.reset();
+    showToast(`Task #${task.id} created. Use Orchestrate to run it.`);
+    loadDashboard({ quiet: true });
+  } catch (error) {
+    showToast(`Could not create task: ${error.message}`);
+  } finally {
+    submit.disabled = false;
+  }
+});
+$("#tasks-body").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-action]");
+  if (!button) return;
+  const taskId = Number(button.dataset.task);
+  if (!Number.isInteger(taskId)) return;
+  button.disabled = true;
+  if (button.dataset.action === "orchestrate") orchestrateTask(taskId);
+  else reviewTask(taskId, button.dataset.action);
+});
 $("#refresh-button").addEventListener("click", () => loadDashboard({ quiet: false }));
 $("#retry-button").addEventListener("click", () => loadDashboard({ quiet: false }));
 $("#prev-page").addEventListener("click", () => {

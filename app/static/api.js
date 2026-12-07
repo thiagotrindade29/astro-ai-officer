@@ -9,6 +9,41 @@ async function getJson(path) {
   return response.json();
 }
 
+async function sendJson(method, path, body) {
+  const response = await fetch(path, {
+    method,
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    credentials: "same-origin",
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+  if (!response.ok) {
+    const detail = data?.detail;
+    const message = typeof detail === "string"
+      ? detail
+      : Array.isArray(detail)
+        ? detail.map((item) => item.msg).join("; ")
+        : detail?.message || `Request failed (${response.status})`;
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+export const tasksApi = {
+  list: () => getJson("/tasks"),
+  create: (title, description) => sendJson("POST", "/tasks", { title, description }),
+  orchestrate: (taskId) => sendJson("POST", `/tasks/${taskId}/orchestrate`),
+  review: (taskId, action, note) =>
+    sendJson("POST", `/tasks/${taskId}/review`, note ? { action, note } : { action }),
+};
+
 export const dashboardApi = {
   overview: () => getJson("/dashboard/overview"),
   agents: () => getJson("/dashboard/agents"),
