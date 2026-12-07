@@ -37,6 +37,7 @@ Dois containers sobem:
    ou `POST /tasks/{id}/orchestrate`. Com `?background=true` a API responde `202` na hora;
    sem ele, a chamada espera o fim (1 a 6 minutos com Ollama). Só uma orquestração roda por
    vez; as outras esperam em fila (`queue_position` em `GET /tasks`, "Queued · #n" no painel).
+   A fila em segundo plano sobrevive a reinício: ao subir, as tarefas que esperavam voltam sozinhas.
 3. **Engenheiro**: o código vai para `workspace/task_<id>/engenheiro.py` (nunca é sobrescrito;
    versões seguintes viram `engenheiro_2.py`...).
 4. **Checagens sem IA**: sintaxe Python, segredos fixos, debug ligado, chamadas perigosas,
@@ -100,6 +101,7 @@ python -m pytest -q
 | `sandbox_correction` | Rodada de correção pelo pytest |
 | `quality_decision` | Tarefa marcada `NEEDS_HUMAN` |
 | `orchestration_queued` | Tarefa entrou na fila esperando outra orquestração terminar |
+| `orchestration_resumed` | Ao subir, tarefas que estavam na fila voltaram a ela |
 | `orchestration_background` | Fim de uma orquestração em segundo plano (resultado, decisão, código) |
 | `task_cancelled` | Tarefa cancelada (status anterior) |
 | `human_review` | Revisão humana (approve/reopen) |

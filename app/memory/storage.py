@@ -101,7 +101,7 @@ def initialize_database():
             row[1] for row in connection.execute("PRAGMA table_info(tasks)")
         }
         for column in ("needs_human_reason", "human_review", "human_review_note",
-                       "human_reviewed_at"):
+                       "human_reviewed_at", "queued_at"):
             if column not in task_columns:
                 connection.execute(f"ALTER TABLE tasks ADD COLUMN {column} TEXT")
 
@@ -665,6 +665,32 @@ def review_task_needs_human(task_id, action, note, reviewed_at):
         return cursor.rowcount > 0
 
 
+def set_task_queued(task_id, queued_at):
+    """Persist (or clear, with None) a task's place in the background queue."""
+    with get_connection() as connection:
+        connection.execute(
+            "UPDATE tasks SET queued_at = ? WHERE id = ?", (queued_at, task_id)
+        )
+        connection.commit()
+
+
+def take_queued_tasks():
+    """Ids of pending tasks left in the queue, oldest first; clears stale marks."""
+    with get_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        rows = connection.execute("""
+            SELECT id FROM tasks
+            WHERE queued_at IS NOT NULL AND status = 'pending'
+            ORDER BY queued_at, id
+        """).fetchall()
+        connection.execute("""
+            UPDATE tasks SET queued_at = NULL
+            WHERE queued_at IS NOT NULL AND status != 'pending'
+        """)
+        connection.commit()
+        return [row[0] for row in rows]
+
+
 CANCELLABLE_STATUSES = ("pending", "failed")
 
 
@@ -675,6 +701,7 @@ def cancel_task(task_id, note, cancelled_at):
             UPDATE tasks
             SET status = 'cancelled',
                 updated_at = ?,
+                queued_at = NULL,
                 needs_human_reason = NULL,
                 human_review = 'cancelled',
                 human_review_note = ?,

@@ -265,4 +265,22 @@ Resultado do teste real (07/12/2026, 7b): tarefas 36 e 37 pedidas com 2 s de dif
 ficou "Queued · #1" no painel (log `orchestration_queued task_id=37 position=1`) e só começou
 às 20:53:13, quando a 36 terminou (20:53:12). As duas passaram no pytest.
 
+### S6-08: fila sobrevive a reinício
+A fila do S6-07 vive na memória: um `docker compose up --build` no meio apagava a fila, e as
+tarefas que esperavam ficavam `pending` sem aviso.
+
+Critérios de aceite:
+- `tasks.queued_at` (migração automática) guarda quando a tarefa entrou na fila em segundo plano.
+- Ao começar a rodar, ao ser cancelada ou se deixar de estar `pending`, `queued_at` é limpo.
+- Ao subir o app, depois da recuperação do S5-11, as tarefas `pending` com `queued_at` voltam à
+  fila na mesma ordem e rodam sozinhas. Log `orchestration_resumed task_ids=...`.
+- A tarefa que estava rodando no reinício continua indo para `failed` (S5-11), sem voltar
+  sozinha (pode ter sido ela a causa do problema).
+- O modo síncrono não é persistido (quem chamou perde a conexão no reinício).
+
+Resultado do teste real (07/12/2026, 7b): tarefas 38 e 39 enfileiradas; com a 38 rodando e a
+39 "Queued · #1", `docker compose restart astro-office`. Ao subir: `orchestration_interrupted
+task_ids=38` (failed) e `orchestration_resumed task_ids=39`; a 39 rodou sozinha, pytest
+`3 passed`, `completed`, `queued_at` limpo.
+
 ## Próximas (ideias)

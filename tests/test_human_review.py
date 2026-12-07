@@ -306,6 +306,91 @@ class OrchestrationQueueTests(unittest.TestCase):
         self.assertEqual(storage.get_task(self.first)["status"], "failed")
 
 
+class PersistentQueueTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.original_db_path = storage.DB_PATH
+        storage.DB_PATH = Path(self.temp_dir.name) / "office.db"
+        storage.initialize_database()
+        self.now = datetime.now(timezone.utc).isoformat()
+        self.created = []
+
+    def tearDown(self):
+        for task_id in self.created:
+            _leave_queue(task_id)
+        storage.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def task(self, description, status="pending", queued_at=None):
+        task_id = storage.create_task("Implement the backend API", description, self.now)
+        self.created.append(task_id)
+        if status != "pending":
+            storage.update_task_status(task_id, status, self.now)
+        if queued_at:
+            storage.set_task_queued(task_id, queued_at)
+        return task_id
+
+    def test_queue_mark_is_saved_and_cleared_when_the_run_starts(self):
+        task_id = self.task("Soma")
+        orchestrator.queue_orchestration(task_id)
+        self.assertTrue(storage.get_task(task_id)["queued_at"])
+        with patch.object(orchestrator, "run_agent", side_effect=HumanReviewTests.fake_agent), \
+             patch.object(orchestrator, "_save_and_test_code", return_value=None):
+            orchestrator.run_queued_orchestration(task_id)
+        task = storage.get_task(task_id)
+        self.assertEqual(task["status"], "completed")
+        self.assertIsNone(task["queued_at"])
+
+    def test_cancel_clears_queue_mark(self):
+        task_id = self.task("Soma", queued_at=self.now)
+        storage.cancel_task(task_id, None, self.now)
+        self.assertIsNone(storage.get_task(task_id)["queued_at"])
+
+    def test_startup_resumes_queued_tasks_in_order_and_clears_stale_marks(self):
+        later = self.task("Depois", queued_at="2026-12-07T10:00:02+00:00")
+        earlier = self.task("Antes", queued_at="2026-12-07T10:00:01+00:00")
+        stale = self.task("Ja feita", status="completed", queued_at="2026-12-07T10:00:00+00:00")
+        never = self.task("Nunca enfileirada")
+        order = []
+
+        def agent(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+            if agent_id == "software_engineer":
+                order.append(task_id)
+            return HumanReviewTests.fake_agent(agent_id, task)
+
+        with patch.object(orchestrator, "run_agent", side_effect=agent), \
+             patch.object(orchestrator, "_save_and_test_code", return_value=None), \
+             patch.object(orchestrator.logger, "warning") as warning:
+            threads = orchestrator.resume_queued_orchestrations()
+            for thread in threads:
+                thread.join(10)
+
+        self.assertEqual(order, [earlier, later])
+        for task_id in (earlier, later):
+            task = storage.get_task(task_id)
+            self.assertEqual((task["status"], task["queued_at"]), ("completed", None))
+        self.assertIsNone(storage.get_task(stale)["queued_at"])
+        self.assertEqual(storage.get_task(never)["status"], "pending")
+        warning.assert_any_call("orchestration_resumed task_ids=%s", f"{earlier},{later}")
+
+    def test_startup_with_empty_queue_does_nothing(self):
+        self.task("Nada")
+        with patch.object(orchestrator.logger, "warning") as warning:
+            self.assertEqual(orchestrator.resume_queued_orchestrations(), [])
+        warning.assert_not_called()
+
+    def test_app_startup_resumes_after_recovery(self):
+        main = importlib.import_module("app.main")
+        calls = []
+        with patch.object(main, "recover_interrupted_tasks",
+                          side_effect=lambda: calls.append("recover")), \
+             patch.object(main, "resume_queued_orchestrations",
+                          side_effect=lambda: calls.append("resume")):
+            with TestClient(main.app):
+                pass
+        self.assertEqual(calls, ["recover", "resume"])
+
+
 class CancelTaskTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)

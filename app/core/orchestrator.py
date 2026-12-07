@@ -728,12 +728,22 @@ def _run_in_turn(task_id):
             _queue.wait()
         _waiting.pop(0)
         _running[0] = task_id
+    _forget_queued(task_id)
     try:
         return _orchestrate_and_record(task_id)
     finally:
         with _queue:
             _running[0] = None
             _queue.notify_all()
+
+
+def _forget_queued(task_id):
+    from app.memory.storage import set_task_queued
+
+    try:
+        set_task_queued(task_id, None)
+    except Exception:
+        logger.warning("queue_persist_failed task_id=%s", task_id)
 
 
 def queue_positions():
@@ -764,7 +774,45 @@ def queue_orchestration(task_id):
         if task["status"] != "pending":
             raise TaskNotEligibleError(task["status"])
         position = _join_queue(task_id)
+    from app.memory.storage import set_task_queued
+
+    try:
+        # Persisted so a restart can put the task back in line (S6-08).
+        set_task_queued(task_id, datetime.now(timezone.utc).isoformat())
+    except Exception:
+        logger.warning("queue_persist_failed task_id=%s", task_id)
     return {**task, "queue_position": position}
+
+
+def resume_queued_orchestrations():
+    """Startup hook: put tasks queued before a restart back in line. Never raises.
+
+    Returns the started threads (tests join them).
+    """
+    from app.memory.storage import take_queued_tasks
+
+    try:
+        task_ids = take_queued_tasks()
+    except Exception:
+        logger.warning("queue_resume_failed")
+        return []
+    threads = []
+    for task_id in task_ids:
+        with _queue:
+            try:
+                _join_queue(task_id)
+            except TaskNotEligibleError:
+                continue
+        thread = threading.Thread(
+            target=run_queued_orchestration, args=(task_id,), daemon=True,
+            name=f"orchestration-{task_id}",
+        )
+        thread.start()
+        threads.append(thread)
+    if task_ids:
+        logger.warning("orchestration_resumed task_ids=%s",
+                       ",".join(str(task_id) for task_id in task_ids))
+    return threads
 
 
 def run_queued_orchestration(task_id):
