@@ -91,5 +91,58 @@ class QualityChecksTests(unittest.TestCase):
         )
 
 
+class SecurityAndSyntaxChecksTests(unittest.TestCase):
+    def _codes(self, code, lang="python"):
+        return check_quality("software_engineer", "implemente", f"```{lang}\n{code}\n```")
+
+    def test_task_22_flask_code_flags_secret_and_debug(self):
+        code = (
+            "from flask import Flask\n"
+            "app = Flask(__name__)\n"
+            "app.config['SECRET_KEY'] = 'seu_chave_secreta'\n"
+            "if __name__ == '__main__':\n"
+            "    app.run(debug=True)\n"
+        )
+        codes = self._codes(code)
+        self.assertIn("HARDCODED_SECRET", codes)
+        self.assertIn("DEBUG_ENABLED", codes)
+        self.assertNotIn("PYTHON_SYNTAX_ERROR", codes)
+
+    def test_hardcoded_password_and_token_assignments(self):
+        self.assertIn("HARDCODED_SECRET", self._codes('password = "admin123"'))
+        self.assertIn("HARDCODED_SECRET", self._codes('API_KEY = "abc123xyz"'))
+        self.assertIn("HARDCODED_SECRET", self._codes('config = {"token": "abc123"}'))
+
+    def test_secret_read_from_environment_or_input_is_not_flagged(self):
+        code = (
+            "import os\n"
+            "SECRET_KEY = os.environ['SECRET_KEY']\n"
+            "senha = input('Digite sua senha: ')\n"
+            "if senha == 'x':\n"
+            "    pass\n"
+            "password = PasswordField('Senha')\n"
+        )
+        self.assertEqual(self._codes(code), [])
+
+    def test_dangerous_calls(self):
+        for code in ("eval(dado)", "exec(texto)", "os.system('ls')",
+                     "subprocess.run(cmd, shell=True)", "pickle.loads(b)"):
+            with self.subTest(code=code):
+                self.assertIn("DANGEROUS_CALL", self._codes(code))
+        self.assertNotIn("DANGEROUS_CALL", self._codes("model.evaluate(x)\nliteral_eval(x)"))
+
+    def test_python_syntax_error_is_detected_without_running(self):
+        self.assertIn("PYTHON_SYNTAX_ERROR", self._codes("def soma(a, b)\n    return a + b"))
+        # compile() never runs the code: this would raise if executed.
+        self.assertEqual(self._codes("raise SystemExit('nao executar')"), [])
+
+    def test_non_python_block_skips_syntax_check(self):
+        self.assertNotIn("PYTHON_SYNTAX_ERROR", self._codes("const x = ;", lang="js"))
+
+    def test_security_checks_only_apply_to_software_engineer(self):
+        response = "```python\napp.run(debug=True)\n```"
+        self.assertNotIn("DEBUG_ENABLED", check_quality("ui_ux_designer", "x", response))
+
+
 if __name__ == "__main__":
     unittest.main()

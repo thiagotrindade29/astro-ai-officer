@@ -4,6 +4,8 @@ import re
 from difflib import SequenceMatcher
 from html.parser import HTMLParser
 
+from app.core.code_artifacts import extract_code_block
+
 
 _ECHO_BLOCK_MIN = 80
 _ECHO_NEW_CONTENT_RATIO = 1.15
@@ -126,6 +128,40 @@ def _html_warnings(response):
     return warnings
 
 
+_HARDCODED_SECRET = re.compile(
+    r"(?i)(secret|passw(?:or)?d|senha|token|api_?key)\w*['\"]?\]?\s*[:=]\s*['\"][^'\"\s]{3,}['\"]"
+)
+_DEBUG_ENABLED = re.compile(r"(?i)\bdebug\s*=\s*true\b")
+_DANGEROUS_CALL = re.compile(
+    r"(?<![\w.])(?:eval|exec)\s*\(|\bos\.system\s*\(|\bshell\s*=\s*True\b|\bpickle\.loads?\s*\("
+)
+
+
+def _security_warnings(response):
+    """Static checks only: the code is read as text and never executed."""
+    text = str(response or "")
+    warnings = []
+    if _HARDCODED_SECRET.search(text):
+        warnings.append("HARDCODED_SECRET")
+    if _DEBUG_ENABLED.search(text):
+        warnings.append("DEBUG_ENABLED")
+    if _DANGEROUS_CALL.search(text):
+        warnings.append("DANGEROUS_CALL")
+    return warnings
+
+
+def _python_syntax_warnings(response):
+    """compile() only parses the code; it does not run it."""
+    block = extract_code_block(response)
+    if block is None or block[0] != ".py":
+        return []
+    try:
+        compile(block[1], "engenheiro.py", "exec", dont_inherit=True)
+    except (SyntaxError, ValueError):
+        return ["PYTHON_SYNTAX_ERROR"]
+    return []
+
+
 def check_quality(agent_id, input_text, response):
     """Return warning codes for deterministic quality issues in an agent response."""
     warnings = []
@@ -136,6 +172,10 @@ def check_quality(agent_id, input_text, response):
         r"```|~~~", str(response or "")
     ):
         warnings.append("MISSING_CODE_BLOCK")
+
+    if agent_id == "software_engineer":
+        warnings.extend(_python_syntax_warnings(response))
+        warnings.extend(_security_warnings(response))
 
     warnings.extend(_html_warnings(response))
 

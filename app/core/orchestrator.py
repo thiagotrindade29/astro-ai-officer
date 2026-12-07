@@ -35,6 +35,10 @@ def _correction_input(task, previous_response, warning_codes):
         "MISSING_CODE_BLOCK": "Entregue o código dentro de um único bloco de código completo.",
         "HTML_INPUT_WITHOUT_FORM": "Coloque os campos de e-mail, senha e texto dentro de um <form>.",
         "HTML_INPUT_WITHOUT_LABEL": "Associe cada campo visível a um rótulo acessível.",
+        "PYTHON_SYNTAX_ERROR": "Corrija o erro de sintaxe do código Python.",
+        "HARDCODED_SECRET": "Não deixe senha, token ou chave fixos no código; leia de variável de ambiente.",
+        "DEBUG_ENABLED": "Não ligue o modo debug no código entregue.",
+        "DANGEROUS_CALL": "Não use eval, exec, os.system, shell=True nem pickle.loads.",
     }
     problems = "\n".join(
         f"- {descriptions[code]}" for code in warning_codes if code in descriptions
