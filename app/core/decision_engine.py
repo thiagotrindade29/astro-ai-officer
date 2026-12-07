@@ -17,6 +17,8 @@ def decide(category, code):
     if category == "quality":
         if code == "SANDBOX_TESTS_FAILED":
             return NEEDS_HUMAN, "Os testes pytest do código final continuam falhando."
+        if code == "SANDBOX_NO_TESTS":
+            return NEEDS_HUMAN, "O código Python final não tem testes pytest."
         if code == "SANDBOX_TIMEOUT":
             return NEEDS_HUMAN, "Os testes pytest do código final passaram do tempo limite."
 

@@ -19,6 +19,7 @@ class DecisionEngineTests(unittest.TestCase):
             ("provider", "PROVIDER_REQUEST_REJECTED", "NEEDS_HUMAN"),
             ("quality", "SANDBOX_TESTS_FAILED", "NEEDS_HUMAN"),
             ("quality", "SANDBOX_TIMEOUT", "NEEDS_HUMAN"),
+            ("quality", "SANDBOX_NO_TESTS", "NEEDS_HUMAN"),
         )
         for category, code, expected_decision in cases:
             with self.subTest(code=code):

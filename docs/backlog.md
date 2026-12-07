@@ -77,5 +77,36 @@ Critérios de aceite:
 - Ao concluir uma orquestração sem falha de pytest, a marcação antiga é limpa
   (tarefa reaberta pelo PATCH de status também não fica com motivo velho).
 
-## Próximas (a priorizar)
-- S5-07: tratar `no_tests` (engenheiro não escreveu testes) como aviso de qualidade.
+### S5-07: código Python sem testes
+Como responsável pela qualidade, quero que código Python sem testes pytest não passe
+como pronto, porque nada verificou que ele funciona.
+
+Critérios de aceite:
+- `no_tests` no sandbox dispara a correção do S5-02 com um pedido específico: incluir
+  2 ou 3 funções `def test_...` no mesmo bloco. A correção é adotada se os testes passarem.
+- Se o código final continuar `no_tests`, o motor de decisão dá `NEEDS_HUMAN` com
+  `SANDBOX_NO_TESTS` e a tarefa fica marcada (S5-05).
+- Código que não é Python (sem sandbox) continua sem marcação.
+
+### S5-08: tarefas no painel
+Como usuário do escritório, quero criar, orquestrar e revisar tarefas pelo painel, sem
+precisar de comandos no PowerShell.
+
+Critérios de aceite:
+- Seção "Tasks" no painel com as tarefas (id, título, status, selo "Needs human" com motivo).
+- Formulário para criar tarefa (título e descrição, mesmos limites da API).
+- Botão "Orchestrate" para tarefas `pending`; o painel avisa enquanto a orquestração roda.
+- Botões "Approve" e "Reopen" para tarefas marcadas, chamando `/tasks/{id}/review`.
+- `GET /` no navegador (Accept text/html) redireciona para `/dashboard-ui/`;
+  clientes de API continuam recebendo o JSON de status.
+- Textos da página escapados (sem HTML vindo de título ou motivo).
+
+### S5-09: documentação e configuração
+- README em português: como subir, painel, fluxo da tarefa, sandbox, correções,
+  revisão humana, variáveis de ambiente.
+- `.env.example` com todas as variáveis lidas pelo código.
+- `requirements-dev.txt` com pytest e httpx para rodar os testes.
+
+### S5-10: teste ponta a ponta real
+- Subir com `docker compose up -d --build`, criar e orquestrar tarefas reais pelo Ollama,
+  conferir sandbox, QA, painel e revisão humana. Corrigir o que falhar.

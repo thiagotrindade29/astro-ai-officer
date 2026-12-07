@@ -125,16 +125,26 @@ def _record_sandbox_result(execution_id, sandbox_result):
 
 
 def _needs_pytest_correction(sandbox_result):
-    """Failed tests, or a pytest error with output (e.g. import/collection error)."""
+    """Failed tests, missing tests, or a pytest error with output (e.g. import error)."""
     if not isinstance(sandbox_result, dict):
         return False
     status = sandbox_result.get("status")
-    return status == "failed" or (
+    return status in {"failed", "no_tests"} or (
         status == "error" and bool(str(sandbox_result.get("output") or "").strip())
     )
 
 
 def _pytest_correction_input(task, previous_response, sandbox_result):
+    if sandbox_result.get("status") == "no_tests":
+        return (
+            f"Título: {task['title']}\n\n"
+            f"Descrição: {task['description']}\n\n"
+            f"Resposta anterior do engenheiro:\n{previous_response}\n\n"
+            "Seu código Python não tem testes pytest.\n\n"
+            "Inclua no mesmo bloco 2 ou 3 funções def test_... que verifiquem o "
+            "comportamento pedido, sem chamar input() nem rede. "
+            "Devolva o código completo, com os testes, dentro de um único bloco de código."
+        )
     summary = sandbox_result.get("summary") or sandbox_result.get("status")
     output = str(sandbox_result.get("output") or "").strip()
     return (
@@ -266,6 +276,7 @@ _SANDBOX_DECISION_CODES = {
     "failed": "SANDBOX_TESTS_FAILED",
     "error": "SANDBOX_TESTS_FAILED",
     "timeout": "SANDBOX_TIMEOUT",
+    "no_tests": "SANDBOX_NO_TESTS",
 }
 
 

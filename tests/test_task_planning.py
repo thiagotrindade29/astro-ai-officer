@@ -617,7 +617,6 @@ class OrchestratorPlanningTests(unittest.TestCase):
     def test_pytest_correction_is_skipped_when_not_needed_or_disabled(self):
         cases = (
             (["passed"], {}),
-            (["no_tests"], {}),
             (["unavailable"], {}),
             ([None], {}),
             (["failed"], {"OLLAMA_CORRECTION_ENABLED": "false"}),
@@ -629,6 +628,22 @@ class OrchestratorPlanningTests(unittest.TestCase):
                 self.assertEqual([call[0] for call in self.calls],
                                  ["software_engineer", "qa_engineer"])
                 self.assertEqual(len(tested), 1)
+
+    def test_missing_tests_trigger_correction_asking_for_tests(self):
+        task_id, result, tested, warning = self._run_with_sandbox(["no_tests", "passed"])
+
+        self.assertEqual([call[0] for call in self.calls],
+                         ["software_engineer", "software_engineer", "qa_engineer"])
+        prompt = self.calls[1][1]
+        self.assertIn("Seu código Python não tem testes pytest.", prompt)
+        self.assertIn("def test_", prompt)
+        self.assertNotIn("Saída do pytest", prompt)
+        self.assertEqual(result["executions"][0]["response"], "corrected code")
+        warning.assert_any_call(
+            "sandbox_correction task_id=%s execution_id=%s result=%s "
+            "status_before=%s status_after=%s",
+            task_id, 2, "adotada", "no_tests", "passed",
+        )
 
     def test_pytest_error_without_output_does_not_trigger_correction(self):
         self.assertFalse(orchestrator._needs_pytest_correction(
@@ -818,7 +833,8 @@ class OrchestratorPlanningTests(unittest.TestCase):
             (["error", "passed"], {}, None),
             (["timeout"], {}, "SANDBOX_TIMEOUT"),
             (["passed"], {}, None),
-            (["no_tests"], {}, None),
+            (["no_tests", "no_tests"], {}, "SANDBOX_NO_TESTS"),
+            (["no_tests", "passed"], {}, None),
             (["unavailable"], {}, None),
             ([None], {}, None),
         )
