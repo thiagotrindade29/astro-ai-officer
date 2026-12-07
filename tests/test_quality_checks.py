@@ -38,6 +38,22 @@ class QualityChecksTests(unittest.TestCase):
             ["QA_NOT_MARKED"],
         )
 
+    def test_qa_marker_accepts_common_variations(self):
+        for response in (
+            "Caso 1: login válido\nStatus: Não executado",
+            "Caso 1: login válido\nStatus: nao executado",
+            "Casos 1 a 3: não executados",
+            "Validação: NÃO EXECUTADA",
+        ):
+            with self.subTest(response=response):
+                self.assertEqual(check_quality("qa_engineer", "valide", response), [])
+
+    def test_qa_marker_requires_not_executed_not_just_executed(self):
+        self.assertEqual(
+            check_quality("qa_engineer", "valide", "Caso 1: executado com sucesso"),
+            ["QA_NOT_MARKED"],
+        )
+
     def test_associated_label_and_expected_agent_output_have_no_warnings(self):
         response = (
             '```html\n<form><label for="email">Email</label>'

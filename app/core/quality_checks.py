@@ -208,6 +208,10 @@ def _python_syntax_warnings(response):
     return []
 
 
+# "não executado", "Nao executada", "não executados"... (with or without accent).
+_QA_NOT_EXECUTED = re.compile(r"(?i)\bn[aã]o\s+executad[oa]s?\b")
+
+
 def check_quality(agent_id, input_text, response):
     """Return warning codes for deterministic quality issues in an agent response."""
     warnings = []
@@ -225,7 +229,7 @@ def check_quality(agent_id, input_text, response):
 
     warnings.extend(_html_warnings(response))
 
-    if agent_id == "qa_engineer" and "não executado" not in str(response or "").casefold():
+    if agent_id == "qa_engineer" and not _QA_NOT_EXECUTED.search(str(response or "")):
         warnings.append("QA_NOT_MARKED")
 
     return warnings

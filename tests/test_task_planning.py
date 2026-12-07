@@ -61,6 +61,26 @@ class PlannerSelectionTests(unittest.TestCase):
             ["ui_ux_designer", "software_engineer", "qa_engineer"],
         )
 
+    def test_portuguese_screen_words_select_ui_designer(self):
+        full = ["ui_ux_designer", "software_engineer", "qa_engineer"]
+        self.assertEqual(
+            self.agent_ids(
+                "Tela de login",
+                "Criar tela de login com campos usuario e senha e implementar a validacao em Python",
+            ),
+            full,
+        )
+        self.assertEqual(self.agent_ids("Implementar página de cadastro"), full)
+        self.assertEqual(self.agent_ids("Implementar formulario de contato"), full)
+        self.assertEqual(self.agent_ids("Desenhar as telas do app"), ["ui_ux_designer"])
+
+    def test_screen_word_inside_other_word_is_not_ui(self):
+        # "paginação" and "telefone" must not match "pagina" or "tela".
+        self.assertEqual(
+            self.agent_ids("Implementar paginação da API de telefone"),
+            ["software_engineer", "qa_engineer"],
+        )
+
     def test_explicit_testing_does_not_add_engineering_without_code_work(self):
         self.assertEqual(self.agent_ids("Test the API response and validate output"), ["qa_engineer"])
 

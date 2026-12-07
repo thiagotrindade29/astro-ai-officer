@@ -23,6 +23,8 @@ UI_KEYWORDS = (
     "visual", "frontend", "front-end", "front end", "wireframe",
     "prototipo", "prototipagem", "interface visual", "experiencia do usuario",
     "experiencia do usuário", "usabilidade", "acessibilidade visual",
+    "tela", "telas", "pagina", "página", "paginas", "páginas",
+    "formulario", "formulário", "formularios", "formulários",
 )
 ENGINEERING_KEYWORDS = (
     "development", "develop", "coding", "code", "implementation",
