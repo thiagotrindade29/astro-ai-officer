@@ -120,6 +120,21 @@ Critérios de aceite:
 - A tarefa recuperada pode voltar a `pending` (PATCH de status) e ser orquestrada de novo.
 - Sem nada preso, nada muda e nada é logado.
 
-### S5-10: teste ponta a ponta real
+### S5-10: teste ponta a ponta real (feito em 07/12/2026)
 - Subir com `docker compose up -d --build`, criar e orquestrar tarefas reais pelo Ollama,
   conferir sandbox, QA, painel e revisão humana. Corrigir o que falhar.
+
+Resultado (Docker + Ollama `qwen2.5-coder:3b`):
+- Tarefa 28 "Funcao soma" (API): pytest `3 passed`; relatório do QA começa com a linha do pytest.
+- Tarefa 29 "Validar CPF" (criada e orquestrada pelo painel): pytest falhou, correção
+  descartada (`engenheiro_2.py` também falhou), `NEEDS_HUMAN`. O teste falho era do modelo
+  (CPF de exemplo inválido tratado como válido), o caso certo para revisão humana.
+- Reopen pelo painel: tarefa voltou a `pending`, nova orquestração com nova revisão do plano
+  (`engenheiro_3.py`/`engenheiro_4.py`), marcada de novo. Approve pelo painel: `approved`.
+- Tarefa 1, presa em `in_progress` desde 29/11: recuperada para `failed` ao subir (S5-11).
+- Ajuste feito: a tabela de tarefas só redesenha quando os dados mudam (antes, o refresh de
+  5 s trocava os botões e podia perder o clique).
+
+## Próximas (ideias, fora da Sprint 5)
+- Rodar a orquestração em segundo plano (hoje o POST espera o fim, de 1 a 6 minutos).
+- Modelo maior ou exemplos de CPF/datas confiáveis no prompt para reduzir testes inventados.

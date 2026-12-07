@@ -88,5 +88,6 @@ python -m pytest -q
 | `sandbox_correction` | Rodada de correção pelo pytest |
 | `quality_decision` | Tarefa marcada `NEEDS_HUMAN` |
 | `human_review` | Revisão humana (approve/reopen) |
+| `orchestration_interrupted` | Ao subir, tarefas presas por reinício viraram `failed` (pode voltar a `pending` e rodar de novo) |
 
 O histórico das histórias está em [docs/backlog.md](docs/backlog.md).
