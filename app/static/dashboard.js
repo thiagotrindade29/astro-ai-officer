@@ -103,6 +103,13 @@ function renderAgents(agents) {
   ).join("");
 }
 
+function pytestBadge(sandbox) {
+  if (!sandbox || !sandbox.status) return "";
+  const tone = { passed: "completed", failed: "failed", error: "failed" }[sandbox.status] ?? "pending";
+  const title = sandbox.summary ? ` title="${escapeHtml(sandbox.summary)}"` : "";
+  return `<span class="mini-status pytest-badge ${tone}"${title}>pytest ${escapeHtml(sandbox.status.replace("_", " "))}</span>`;
+}
+
 function renderActivity(data) {
   $("#activity-body").dataset.loaded = "true";
   const items = data.items ?? [];
@@ -122,7 +129,7 @@ function renderActivity(data) {
   $("#activity-body").innerHTML = items.map((item) => {
     const status = item.status ?? "unknown";
     const taskLabel = item.task_id == null ? "Unlinked task" : `Task #${item.task_id}`;
-    return `<tr><td><div class="activity-agent"><span class="table-agent-mark">✳</span><div><strong>${escapeHtml(item.agent_id || "Unknown agent")}</strong><small>Execution ${escapeHtml(item.id ?? "—")}</small></div></div></td><td><span class="task-reference">${escapeHtml(taskLabel)}</span></td><td><span class="status-pill table-status ${statusClass(status)}"><i></i>${escapeHtml(status.replace("_", " "))}</span></td><td><span class="time-cell">${escapeHtml(formatDate(item.started_at))}</span></td><td><span class="duration-cell">${escapeHtml(formatDuration(item.duration_seconds))}</span></td></tr>`;
+    return `<tr><td><div class="activity-agent"><span class="table-agent-mark">✳</span><div><strong>${escapeHtml(item.agent_id || "Unknown agent")}</strong><small>Execution ${escapeHtml(item.id ?? "—")}</small></div></div></td><td><span class="task-reference">${escapeHtml(taskLabel)}</span></td><td><span class="status-pill table-status ${statusClass(status)}"><i></i>${escapeHtml(status.replace("_", " "))}</span>${pytestBadge(item.sandbox_tests)}</td><td><span class="time-cell">${escapeHtml(formatDate(item.started_at))}</span></td><td><span class="duration-cell">${escapeHtml(formatDuration(item.duration_seconds))}</span></td></tr>`;
   }).join("");
 }
 

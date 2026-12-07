@@ -42,6 +42,11 @@ def _execution_summary(execution):
         "started_at": started,
         "finished_at": finished,
         "duration_seconds": duration,
+        "sandbox_tests": (
+            {"status": execution.get("sandbox_status"),
+             "summary": execution.get("sandbox_summary") or ""}
+            if execution.get("sandbox_status") else None
+        ),
     }
 
 

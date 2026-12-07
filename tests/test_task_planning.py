@@ -706,6 +706,66 @@ class OrchestratorPlanningTests(unittest.TestCase):
         self.assertIn("Status: passed\nResumo: 3 passed", text)
         self.assertNotIn("Saída do pytest", text)
 
+    def _engineer_executions(self, task_id):
+        return list(reversed(storage.get_executions(task_id=task_id, agent_id="software_engineer")))
+
+    def test_sandbox_result_is_saved_on_the_engineer_execution(self):
+        task_id = self.create_pending_task("Implement the backend API")
+        sandbox = {"status": "passed", "summary": "3 passed in 0.05s", "output": "..."}
+        with patch.object(orchestrator, "run_agent", self.recording_runner),              patch.object(orchestrator, "_save_and_test_code", return_value=sandbox):
+            response = orchestrator.orchestrate_task(task_id)
+
+        self.assertEqual(response["status"], "completed")
+        engineer = self._engineer_executions(task_id)[0]
+        self.assertEqual((engineer["sandbox_status"], engineer["sandbox_summary"],
+                          engineer["sandbox_output"]), ("passed", "3 passed in 0.05s", "..."))
+        qa = storage.get_executions(task_id=task_id, agent_id="qa_engineer")[0]
+        self.assertIsNone(qa["sandbox_status"])
+
+    def test_original_and_correction_each_keep_their_own_sandbox_result(self):
+        task_id = self.create_pending_task("Implement the backend API")
+        results = iter([
+            {"status": "failed", "summary": "1 failed", "output": "E assert -1 == 5"},
+            {"status": "passed", "summary": "3 passed", "output": ""},
+        ])
+        with patch.dict("os.environ", {"AI_PROVIDER": "ollama",
+            "OLLAMA_CORRECTION_ENABLED": "true"}, clear=True),              patch.object(orchestrator, "run_agent", self.recording_runner),              patch.object(orchestrator, "check_quality", return_value=[]),              patch.object(orchestrator, "_save_and_test_code",
+                          side_effect=lambda *_args: next(results)):
+            orchestrator.orchestrate_task(task_id)
+
+        original, correction = self._engineer_executions(task_id)
+        self.assertEqual((original["sandbox_status"], original["sandbox_output"]),
+                         ("failed", "E assert -1 == 5"))
+        self.assertEqual(correction["sandbox_status"], "passed")
+
+    def test_no_sandbox_result_leaves_columns_empty(self):
+        task_id = self.create_pending_task("Implement the backend API")
+        with patch.object(orchestrator, "run_agent", self.recording_runner),              patch.object(orchestrator, "_save_and_test_code", return_value=None):
+            orchestrator.orchestrate_task(task_id)
+        self.assertIsNone(self._engineer_executions(task_id)[0]["sandbox_status"])
+
+    def test_sandbox_result_save_error_does_not_change_orchestration(self):
+        task_id = self.create_pending_task("Implement the backend API")
+        with patch.object(orchestrator, "run_agent", self.recording_runner),              patch.object(orchestrator, "_save_and_test_code",
+                          return_value={"status": "passed", "summary": "1 passed"}),              patch.object(orchestrator, "save_execution_sandbox_result",
+                          side_effect=RuntimeError("db locked")),              patch.object(orchestrator.logger, "warning") as warning:
+            response = orchestrator.orchestrate_task(task_id)
+        self.assertEqual(response["status"], "completed")
+        warning.assert_any_call("sandbox_result_save_failed execution_id=%s",
+                                self._engineer_executions(task_id)[0]["id"])
+
+    def test_save_execution_sandbox_result_truncates_and_ignores_bad_ids(self):
+        task_id = self.create_pending_task("Implement the backend API")
+        execution_id = storage.create_execution(
+            task_id, "software_engineer", "input", datetime.now(timezone.utc).isoformat())
+        self.assertTrue(storage.save_execution_sandbox_result(
+            execution_id, "failed", "1 failed", "x" * 1000 + "END"))
+        saved = storage.get_execution(execution_id)
+        self.assertEqual(len(saved["sandbox_output"]), 800)
+        self.assertTrue(saved["sandbox_output"].endswith("END"))
+        for bad in (None, "none", True, 999999):
+            self.assertFalse(storage.save_execution_sandbox_result(bad, "passed", "", ""))
+
     def test_full_plan_executes_in_selected_order(self):
         task_id = self.create_pending_task("Design and implement the user interface")
         with patch.object(orchestrator, "run_agent", self.recording_runner):
@@ -1142,6 +1202,8 @@ class OrchestratorPlanningTests(unittest.TestCase):
                 }
                 self.assertIn("failure_category", execution_columns)
                 self.assertIn("failure_code", execution_columns)
+                for column in ("sandbox_status", "sandbox_summary", "sandbox_output"):
+                    self.assertIn(column, execution_columns)
                 revision_columns = {
                     row[1] for row in migrated.execute("PRAGMA table_info(task_plan_revisions)")
                 }

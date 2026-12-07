@@ -8,6 +8,7 @@ from app.memory.storage import (
     create_task,
     get_task,
     get_executions,
+    save_execution_sandbox_result,
     save_task_plan,
     fail_execution_and_task_plan,
     transition_task_and_plan_status,
@@ -105,6 +106,21 @@ def _save_and_test_code(task_id, response):
         return None
 
 
+def _record_sandbox_result(execution_id, sandbox_result):
+    """Persist the pytest result on the execution that wrote the code. Never raises."""
+    if not isinstance(sandbox_result, dict):
+        return
+    try:
+        save_execution_sandbox_result(
+            execution_id,
+            sandbox_result.get("status"),
+            sandbox_result.get("summary"),
+            sandbox_result.get("output"),
+        )
+    except Exception:
+        logger.warning("sandbox_result_save_failed execution_id=%s", execution_id)
+
+
 def _needs_pytest_correction(sandbox_result):
     """Failed tests, or a pytest error with output (e.g. import/collection error)."""
     if not isinstance(sandbox_result, dict):
@@ -149,6 +165,7 @@ def _pytest_correction(task_id, plan_id, task, agent_input, result, sandbox_resu
         )
         correction_id = _execution_id_for_result(task_id, correction)
         after = _save_and_test_code(task_id, correction["response"])
+        _record_sandbox_result(correction_id, after)
         status_after = (after or {}).get("status") or "none"
         before_codes = set(check_quality("software_engineer", agent_input, result["response"]))
         after_codes = set(check_quality("software_engineer", agent_input, correction["response"]))
@@ -434,6 +451,12 @@ def _orchestrate_task(task_id):
                     pass
             if agent_id == "software_engineer":
                 sandbox_result = _save_and_test_code(task_id, result["response"])
+                if isinstance(sandbox_result, dict):
+                    try:
+                        engineer_execution_id = _execution_id_for_result(task_id, result)
+                    except Exception:
+                        engineer_execution_id = None
+                    _record_sandbox_result(engineer_execution_id, sandbox_result)
                 if isinstance(sandbox_result, dict):
                     result = {**result, "sandbox_tests": sandbox_result}
                 if (

@@ -113,6 +113,20 @@ class DashboardAggregationTests(unittest.TestCase):
         self.assertNotIn("input", item)
         self.assertNotIn("output", item)
         self.assertNotIn("error", item)
+        self.assertIsNone(item["sandbox_tests"])
+
+    def test_activity_shows_pytest_status_and_summary_but_not_output(self):
+        task_id = self.create_task("Tested code")
+        execution_id = self.create_execution("software_engineer", task_id)
+        storage.save_execution_sandbox_result(
+            execution_id, "failed", "1 failed, 2 passed", "E   assert -1 == 5")
+
+        item = dashboard.get_dashboard_activity(limit=5)["items"][0]
+        self.assertEqual(item["sandbox_tests"],
+                         {"status": "failed", "summary": "1 failed, 2 passed"})
+        monitoring = dashboard.get_dashboard_monitoring(limit=5)
+        self.assertEqual(monitoring["activity"]["items"][0]["sandbox_tests"]["status"], "failed")
+        self.assertNotIn("assert", str(monitoring))
 
     def test_monitoring_snapshot_tracks_active_task_and_execution(self):
         task_id = self.create_task("Live task", "in_progress")

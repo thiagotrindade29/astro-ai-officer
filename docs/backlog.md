@@ -26,6 +26,19 @@ Critérios de aceite:
 - Sem sandbox (desligado, código não Python, sem resposta), nada muda para o QA.
 - As instruções do QA no Ollama mandam copiar o resultado sem alterá-lo.
 
+### S5-04: resultado do pytest no painel e no histórico
+Como quem acompanha o escritório, quero ver no painel e no histórico da tarefa se o
+código do engenheiro passou no pytest, sem precisar abrir os logs do Docker.
+
+Critérios de aceite:
+- `agent_executions` ganha `sandbox_status`, `sandbox_summary` e `sandbox_output`
+  (até 800 caracteres), com migração automática de bancos já existentes.
+- Cada execução do engenheiro guarda o resultado do próprio código: a original e a
+  de correção (S5-02) têm cada uma o seu.
+- `/tasks/{id}/executions` e `/executions/{id}` trazem os campos novos.
+- As visões do painel (`/dashboard/activity`, `/dashboard/monitoring`) trazem
+  `sandbox_tests` (status e resumo) e a tabela "Recent activity" mostra um selo pytest.
+- Falha ao gravar o resultado não muda a orquestração; sem sandbox, os campos ficam vazios.
+
 ## Próximas (a priorizar)
-- S5-04: mostrar o resultado do pytest no painel e no histórico da tarefa (persistir no banco).
 - S5-05: decisão de "precisa de humano" quando o pytest continua falhando após a correção.

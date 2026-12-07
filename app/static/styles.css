@@ -777,6 +777,12 @@ button {
 .mini-status.pending {
   color:var(--amber)
 }
+.pytest-badge {
+  display:block;
+  margin-top:4px;
+  font-size:10px;
+  text-transform:none
+}
 .agent-card-foot {
   border-top:1px solid #242b38;
   margin:12px -15px 0;

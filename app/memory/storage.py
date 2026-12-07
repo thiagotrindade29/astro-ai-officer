@@ -113,6 +113,11 @@ def initialize_database():
             connection.execute(
                 "ALTER TABLE agent_executions ADD COLUMN failure_code TEXT"
             )
+        for column in ("sandbox_status", "sandbox_summary", "sandbox_output"):
+            if column not in execution_columns:
+                connection.execute(
+                    f"ALTER TABLE agent_executions ADD COLUMN {column} TEXT"
+                )
 
         revision_columns = {
             row[1] for row in connection.execute("PRAGMA table_info(task_plan_revisions)")
@@ -551,6 +556,24 @@ def finish_execution(
 
         connection.commit()
 
+        return cursor.rowcount > 0
+
+
+SANDBOX_OUTPUT_LIMIT = 800
+
+
+def save_execution_sandbox_result(execution_id, status, summary, output):
+    """Store the pytest sandbox result of one execution's code. Returns True if saved."""
+    if isinstance(execution_id, bool) or not isinstance(execution_id, int):
+        return False
+    output = str(output or "")[-SANDBOX_OUTPUT_LIMIT:]
+    with get_connection() as connection:
+        cursor = connection.execute("""
+            UPDATE agent_executions
+            SET sandbox_status = ?, sandbox_summary = ?, sandbox_output = ?
+            WHERE id = ?
+        """, (str(status or ""), str(summary or ""), output, execution_id))
+        connection.commit()
         return cursor.rowcount > 0
 
 
