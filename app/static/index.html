@@ -90,12 +90,24 @@
               <textarea id="task-description" name="description" required minlength="3" maxlength="5000" rows="2" placeholder="Implementar funcao soma(a,b) em Python"></textarea>
               <button class="refresh-button task-submit" id="task-submit" type="submit">Create task</button>
             </form>
+            <div class="task-toolbar">
+              <label for="task-filter">Show</label>
+              <select id="task-filter" aria-label="Filter tasks by status">
+                <option value="all">All</option>
+                <option value="pending">Pending</option>
+                <option value="in_progress">In progress</option>
+                <option value="completed">Completed</option>
+                <option value="failed">Failed</option>
+                <option value="needs_human">Needs human</option>
+              </select>
+            </div>
             <div class="table-wrap">
               <table>
                 <thead><tr><th>ID</th><th>TASK</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
                 <tbody id="tasks-body"><tr><td colspan="4"><div class="table-loading"><span class="spinner"></span>Loading tasks…</div></td></tr></tbody>
               </table>
             </div>
+            <div class="activity-footer"><span id="tasks-page-label">—</span><div class="pagination"><button id="tasks-prev-page" type="button" aria-label="Previous tasks page" disabled>←</button><button id="tasks-next-page" type="button" aria-label="Next tasks page" disabled>→</button></div></div>
           </div>
         </section>
 

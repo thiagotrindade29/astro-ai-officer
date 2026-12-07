@@ -162,6 +162,16 @@ Resultado do teste real (07/12/2026, Docker + Ollama):
 - Achado: o painel mostra só as 20 tarefas mais recentes; as pendentes antigas (#2 a #5) não
   aparecem lá (ideia anotada abaixo).
 
+### S6-02: filtro e paginação na seção Tasks
+Achado no S6-01: o painel mostrava só as 20 tarefas mais recentes, e as pendentes antigas
+(#2 a #5) não apareciam para orquestrar.
+
+Critérios de aceite:
+- Filtro por status na seção Tasks: All, Pending, In progress, Completed, Failed e
+  Needs human (tarefas com `needs_human_reason`), com a contagem de cada um.
+- Paginação de 10 em 10 (← →) com "Showing X–Y of Z"; trocar o filtro volta à página 1.
+- Todas as tarefas ficam alcançáveis pelo painel; filtro e página se mantêm no refresh de 5 s.
+- Os botões não são redesenhados sem mudança nos dados (mantém o ajuste do S5-10).
+
 ## Próximas (ideias)
-- Painel: paginação ou filtro por status na seção Tasks (hoje mostra as 20 mais recentes).
 - Modelo maior ou exemplos de CPF/datas confiáveis no prompt para reduzir testes inventados.

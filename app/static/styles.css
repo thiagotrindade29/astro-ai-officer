@@ -1317,3 +1317,21 @@ tbody tr:hover {
 .review-badge {
   color:var(--muted)
 }
+
+.task-toolbar {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding:10px 13px;
+  border-top:1px solid #242b38;
+  color:#aab4c3;
+  font-size:11px
+}
+.task-toolbar select {
+  background:#161b25;
+  color:#dbe2ec;
+  border:1px solid #2a3240;
+  border-radius:5px;
+  padding:4px 8px;
+  font-size:11px
+}

@@ -2,7 +2,18 @@ import { dashboardApi, tasksApi } from "./api.js";
 
 const ACTIVITY_PAGE_SIZE = 8;
 const REFRESH_INTERVAL_MS = 5_000;
-const TASKS_SHOWN = 20;
+const TASKS_PAGE_SIZE = 10;
+const TASK_FILTERS = {
+  all: () => true,
+  pending: (task) => task.status === "pending",
+  in_progress: (task) => task.status === "in_progress",
+  completed: (task) => task.status === "completed",
+  failed: (task) => task.status === "failed",
+  needs_human: (task) => Boolean(task.needs_human_reason),
+};
+let taskFilter = "all";
+let taskPage = 0;
+let lastTasks = [];
 const orchestrating = new Set();
 let activityOffset = 0;
 let activityHasMore = false;
@@ -154,19 +165,41 @@ function taskActions(task) {
 
 let lastTasksSignature = "";
 
+function updateFilterCounts(tasks) {
+  document.querySelectorAll("#task-filter option").forEach((option) => {
+    const label = option.textContent.replace(/ \(\d+\)$/, "");
+    option.textContent = `${label} (${tasks.filter(TASK_FILTERS[option.value]).length})`;
+  });
+}
+
 function renderTasks(tasks) {
+  lastTasks = tasks;
+  const filtered = tasks.filter(TASK_FILTERS[taskFilter] || TASK_FILTERS.all);
+  const lastPage = Math.max(0, Math.ceil(filtered.length / TASKS_PAGE_SIZE) - 1);
+  taskPage = Math.min(taskPage, lastPage);
+  const start = taskPage * TASKS_PAGE_SIZE;
+  const shown = filtered.slice(start, start + TASKS_PAGE_SIZE);
   // Re-render only on change, so buttons are not replaced under the user's click.
-  const signature = JSON.stringify([tasks.slice(0, TASKS_SHOWN), [...orchestrating]]);
+  const signature = JSON.stringify([tasks, taskFilter, taskPage, [...orchestrating]]);
   if (signature === lastTasksSignature && $("#tasks-body").dataset.loaded) return;
   lastTasksSignature = signature;
   $("#tasks-body").dataset.loaded = "true";
   $("#task-section-count").textContent = `${tasks.length} tasks`;
   $("#nav-task-count").textContent = tasks.length;
-  if (!tasks.length) {
-    $("#tasks-body").innerHTML = '<tr><td colspan="4"><div class="empty-state table-empty"><span class="empty-icon">☰</span><strong>No tasks yet</strong><span>Create a task above to start.</span></div></td></tr>';
+  updateFilterCounts(tasks);
+  $("#tasks-page-label").textContent = filtered.length
+    ? `Showing ${start + 1}–${start + shown.length} of ${filtered.length}`
+    : "No tasks";
+  $("#tasks-prev-page").disabled = taskPage === 0;
+  $("#tasks-next-page").disabled = taskPage >= lastPage;
+  if (!shown.length) {
+    const message = tasks.length
+      ? "<strong>No tasks with this status</strong><span>Choose another filter.</span>"
+      : "<strong>No tasks yet</strong><span>Create a task above to start.</span>";
+    $("#tasks-body").innerHTML = `<tr><td colspan="4"><div class="empty-state table-empty"><span class="empty-icon">☰</span>${message}</div></td></tr>`;
     return;
   }
-  $("#tasks-body").innerHTML = tasks.slice(0, TASKS_SHOWN).map((task) => {
+  $("#tasks-body").innerHTML = shown.map((task) => {
     const status = orchestrating.has(task.id) ? "in_progress" : (task.status ?? "unknown");
     const flag = task.needs_human_reason
       ? `<span class="mini-status needs-human-badge" title="${escapeHtml(task.needs_human_reason)}">Needs human · ${escapeHtml(task.needs_human_reason)}</span>`
@@ -300,6 +333,19 @@ $("#tasks-body").addEventListener("click", (event) => {
   button.disabled = true;
   if (button.dataset.action === "orchestrate") orchestrateTask(taskId);
   else reviewTask(taskId, button.dataset.action);
+});
+$("#task-filter").addEventListener("change", (event) => {
+  taskFilter = event.target.value;
+  taskPage = 0;
+  renderTasks(lastTasks);
+});
+$("#tasks-prev-page").addEventListener("click", () => {
+  taskPage = Math.max(0, taskPage - 1);
+  renderTasks(lastTasks);
+});
+$("#tasks-next-page").addEventListener("click", () => {
+  taskPage += 1;
+  renderTasks(lastTasks);
 });
 $("#refresh-button").addEventListener("click", () => loadDashboard({ quiet: false }));
 $("#retry-button").addEventListener("click", () => loadDashboard({ quiet: false }));
