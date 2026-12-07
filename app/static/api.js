@@ -39,7 +39,7 @@ async function sendJson(method, path, body) {
 export const tasksApi = {
   list: () => getJson("/tasks"),
   create: (title, description) => sendJson("POST", "/tasks", { title, description }),
-  orchestrate: (taskId) => sendJson("POST", `/tasks/${taskId}/orchestrate`),
+  orchestrate: (taskId) => sendJson("POST", `/tasks/${taskId}/orchestrate?background=true`),
   review: (taskId, action, note) =>
     sendJson("POST", `/tasks/${taskId}/review`, note ? { action, note } : { action }),
 };

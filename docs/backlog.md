@@ -135,6 +135,33 @@ Resultado (Docker + Ollama `qwen2.5-coder:3b`):
 - Ajuste feito: a tabela de tarefas só redesenha quando os dados mudam (antes, o refresh de
   5 s trocava os botões e podia perder o clique).
 
-## Próximas (ideias, fora da Sprint 5)
-- Rodar a orquestração em segundo plano (hoje o POST espera o fim, de 1 a 6 minutos).
+## Sprint 6: uso do dia a dia
+
+### S6-01: orquestração em segundo plano
+Como usuário do painel, quero disparar a orquestração e ter resposta na hora, porque hoje
+o POST fica aberto de 1 a 6 minutos e uma aba fechada ou um timeout esconde o resultado.
+
+Critérios de aceite:
+- `POST /tasks/{id}/orchestrate?background=true` responde `202` na hora com a tarefa e
+  `"orchestration": "queued"`; a orquestração roda depois da resposta.
+- 404 para tarefa inexistente; 409 `task_not_eligible` se a tarefa não está `pending` ou
+  já foi enfileirada (dois cliques rápidos não geram duas orquestrações).
+- Sem `background` (ou `false`), a rota continua síncrona como antes (PowerShell, testes).
+- Fim da orquestração em segundo plano no log:
+  `orchestration_background task_id=... result=completed|failed decision=... code=...`.
+  Erro na orquestração não derruba o app; a tarefa fica `failed` como no modo síncrono.
+- O painel usa o modo em segundo plano: mostra "Orchestrating…" enquanto a tarefa está
+  enfileirada ou `in_progress` e avisa quando ela termina (completed, failed, needs human).
+- Reinício no meio continua coberto pelo S5-11.
+
+Resultado do teste real (07/12/2026, Docker + Ollama):
+- Tarefa 30 (API): `202` em 0,07 s; segundo POST deu 409 `queued`; terminou em ~2 min,
+  pytest `1 passed`, log `orchestration_background ... result=completed`.
+- Tarefa 31 (criada e orquestrada pelo painel): aviso "orchestration queued", linha
+  "Orchestrating…" (também após recarregar a página) e aviso "Task #31 completed." ao fim.
+- Achado: o painel mostra só as 20 tarefas mais recentes; as pendentes antigas (#2 a #5) não
+  aparecem lá (ideia anotada abaixo).
+
+## Próximas (ideias)
+- Painel: paginação ou filtro por status na seção Tasks (hoje mostra as 20 mais recentes).
 - Modelo maior ou exemplos de CPF/datas confiáveis no prompt para reduzir testes inventados.

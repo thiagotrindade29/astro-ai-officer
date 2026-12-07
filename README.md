@@ -30,7 +30,9 @@ Dois containers sobem:
 ## Fluxo de uma tarefa
 
 1. **Criar**: pelo painel (seção *Tasks*) ou `POST /tasks`.
-2. **Orquestrar**: botão *Orchestrate* ou `POST /tasks/{id}/orchestrate`.
+2. **Orquestrar**: botão *Orchestrate* (roda em segundo plano; o painel avisa quando termina)
+   ou `POST /tasks/{id}/orchestrate`. Com `?background=true` a API responde `202` na hora;
+   sem ele, a chamada espera o fim (1 a 6 minutos com Ollama).
 3. **Engenheiro**: o código vai para `workspace/task_<id>/engenheiro.py` (nunca é sobrescrito;
    versões seguintes viram `engenheiro_2.py`...).
 4. **Checagens sem IA**: sintaxe Python, segredos fixos, debug ligado, chamadas perigosas,
@@ -51,9 +53,11 @@ Dois containers sobem:
 
 ```powershell
 $t = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/tasks -ContentType "application/json" -Body (@{title="Funcao soma"; description="Implementar funcao soma(a,b) em Python"} | ConvertTo-Json)
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/tasks/$($t.id)/orchestrate"
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/tasks/$($t.id)/orchestrate"                    # espera o fim
+# ou: Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/tasks/$($t.id)/orchestrate?background=true"  # responde na hora
+Invoke-RestMethod "http://127.0.0.1:8000/tasks/$($t.id)"
 Invoke-RestMethod "http://127.0.0.1:8000/tasks/$($t.id)/executions"
-docker compose logs --tail 300 | Select-String "sandbox_tests|sandbox_correction|quality_decision"
+docker compose logs --tail 300 | Select-String "sandbox_tests|sandbox_correction|quality_decision|orchestration_background"
 ```
 
 ## Variáveis de ambiente
@@ -87,6 +91,7 @@ python -m pytest -q
 | `sandbox_tests` | Resultado do pytest no sandbox |
 | `sandbox_correction` | Rodada de correção pelo pytest |
 | `quality_decision` | Tarefa marcada `NEEDS_HUMAN` |
+| `orchestration_background` | Fim de uma orquestração em segundo plano (resultado, decisão, código) |
 | `human_review` | Revisão humana (approve/reopen) |
 | `orchestration_interrupted` | Ao subir, tarefas presas por reinício viraram `failed` (pode voltar a `pending` e rodar de novo) |
 

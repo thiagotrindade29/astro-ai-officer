@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 import logging
 import os
+import threading
 
 from app.memory.storage import (
     claim_task_and_start_plan,
@@ -683,6 +684,56 @@ def orchestrate_task(task_id):
         if not isinstance(error, (TaskNotFoundError, TaskNotEligibleError)):
             _record_failure_decision(task_id, error)
         raise
+
+
+_queued_lock = threading.Lock()
+_queued_tasks = set()
+
+
+def queue_orchestration(task_id):
+    """Reserve a pending task for a background run. Returns the task.
+
+    Raises TaskNotFoundError, or TaskNotEligibleError when the task is not
+    pending or is already queued (two quick clicks start only one run).
+    """
+    task = get_task(task_id)
+    if task is None:
+        raise TaskNotFoundError("Task not found")
+    with _queued_lock:
+        if task["status"] != "pending" or task_id in _queued_tasks:
+            raise TaskNotEligibleError(
+                "queued" if task_id in _queued_tasks else task["status"]
+            )
+        _queued_tasks.add(task_id)
+    return task
+
+
+def run_queued_orchestration(task_id):
+    """Background body for a queued task. Logs the outcome; never raises."""
+    result, decision, code = "failed", None, None
+    try:
+        response = orchestrate_task(task_id)
+        result = response.get("status", "completed")
+        decision = (response.get("decision") or {}).get("decision")
+        code = (response.get("decision") or {}).get("code")
+    except Exception as error:
+        code = getattr(error, "code", type(error).__name__)
+        category = getattr(error, "category", None)
+        if category:
+            try:
+                decision = decide(category, code)[0]
+            except Exception:
+                decision = None
+    finally:
+        with _queued_lock:
+            _queued_tasks.discard(task_id)
+    try:
+        logger.warning(
+            "orchestration_background task_id=%s result=%s decision=%s code=%s",
+            task_id, result, decision, code,
+        )
+    except Exception:
+        pass
 
 
 def create_task_in_office(title, description):

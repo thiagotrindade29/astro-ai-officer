@@ -138,7 +138,7 @@ function renderActivity(data) {
 
 function taskActions(task) {
   const id = escapeHtml(task.id);
-  if (orchestrating.has(task.id)) {
+  if (orchestrating.has(task.id) || task.status === "in_progress") {
     return '<span class="muted-value"><span class="spinner"></span> Orchestrating…</span>';
   }
   const buttons = [];
@@ -177,9 +177,24 @@ function renderTasks(tasks) {
   }).join("");
 }
 
+function announceFinished(tasks) {
+  // Background runs end on the server: tell the user when a queued task leaves the queue.
+  tasks.forEach((task) => {
+    if (!orchestrating.has(task.id) || ["pending", "in_progress"].includes(task.status)) return;
+    orchestrating.delete(task.id);
+    if (task.needs_human_reason) {
+      showToast(`Task #${task.id} completed and needs human review: ${task.needs_human_reason}`);
+    } else {
+      showToast(`Task #${task.id} ${task.status === "failed" ? "failed" : "completed"}.`);
+    }
+  });
+}
+
 async function loadTasks() {
   try {
-    renderTasks(await tasksApi.list());
+    const tasks = await tasksApi.list();
+    announceFinished(tasks);
+    renderTasks(tasks);
   } catch (error) {
     if (!$("#tasks-body").dataset.loaded) {
       $("#tasks-body").innerHTML = '<tr><td colspan="4"><div class="inline-error">Tasks are unavailable. Use Refresh to try again.</div></td></tr>';
@@ -191,18 +206,14 @@ async function loadTasks() {
 async function orchestrateTask(taskId) {
   orchestrating.add(taskId);
   await loadTasks();
-  showToast(`Task #${taskId}: orchestration started. This can take a few minutes.`);
   try {
-    const result = await tasksApi.orchestrate(taskId);
-    showToast(result.decision
-      ? `Task #${taskId} completed and needs human review: ${result.decision.reason}`
-      : `Task #${taskId} completed.`);
+    await tasksApi.orchestrate(taskId);
+    showToast(`Task #${taskId}: orchestration queued. The panel updates when it finishes.`);
   } catch (error) {
-    showToast(`Task #${taskId} failed: ${error.message}`);
-  } finally {
     orchestrating.delete(taskId);
-    loadDashboard({ quiet: true });
+    showToast(`Task #${taskId} could not start: ${error.message}`);
   }
+  loadDashboard({ quiet: true });
 }
 
 async function reviewTask(taskId, action) {

@@ -136,6 +136,89 @@ class HumanReviewTests(unittest.TestCase):
         self.assertIsNone(storage.get_task(task_id)["needs_human_reason"])
 
 
+class BackgroundOrchestrationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.original_db_path = storage.DB_PATH
+        storage.DB_PATH = Path(self.temp_dir.name) / "office.db"
+        storage.initialize_database()
+        routes = importlib.import_module("app.api.routes")
+        app = FastAPI()
+        app.include_router(routes.router)
+        self.client = TestClient(app)
+        now = datetime.now(timezone.utc).isoformat()
+        self.task_id = storage.create_task("Implement the backend API", "Soma", now)
+
+    def tearDown(self):
+        orchestrator._queued_tasks.discard(self.task_id)
+        storage.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def post(self, query="?background=true"):
+        return self.client.post(f"/tasks/{self.task_id}/orchestrate{query}")
+
+    def test_background_answers_202_and_runs_after_the_response(self):
+        with patch.object(orchestrator, "run_agent", side_effect=HumanReviewTests.fake_agent), \
+             patch.object(orchestrator, "_save_and_test_code",
+                          return_value={"status": "failed", "summary": "1 failed"}), \
+             patch.dict("os.environ", {"AI_PROVIDER": "mock"}), \
+             patch.object(orchestrator.logger, "warning") as warning:
+            response = self.post()
+
+        self.assertEqual(response.status_code, 202)
+        body = response.json()
+        self.assertEqual((body["id"], body["status"], body["orchestration"]),
+                         (self.task_id, "pending", "queued"))
+        # TestClient waits for background tasks: the run has finished here.
+        self.assertEqual(storage.get_task(self.task_id)["status"], "completed")
+        self.assertNotIn(self.task_id, orchestrator._queued_tasks)
+        warning.assert_any_call(
+            "orchestration_background task_id=%s result=%s decision=%s code=%s",
+            self.task_id, "completed", "NEEDS_HUMAN", "SANDBOX_TESTS_FAILED",
+        )
+
+    def test_background_failure_is_logged_and_task_fails(self):
+        def broken_agent(*args, **kwargs):
+            raise RuntimeError("boom")
+
+        with patch.object(orchestrator, "run_agent", side_effect=broken_agent), \
+             patch.object(orchestrator.logger, "warning") as warning:
+            response = self.post()
+
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(storage.get_task(self.task_id)["status"], "failed")
+        self.assertNotIn(self.task_id, orchestrator._queued_tasks)
+        logged = [c for c in warning.call_args_list
+                  if c.args and c.args[0].startswith("orchestration_background")]
+        self.assertEqual(len(logged), 1)
+        self.assertEqual(logged[0].args[1:3], (self.task_id, "failed"))
+
+    def test_rejects_missing_not_pending_and_already_queued(self):
+        self.assertEqual(self.client.post("/tasks/999999/orchestrate?background=true")
+                         .status_code, 404)
+
+        orchestrator.queue_orchestration(self.task_id)
+        response = self.post()
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["detail"]["code"], "task_not_eligible")
+        self.assertEqual(response.json()["detail"]["status"], "queued")
+
+        orchestrator._queued_tasks.discard(self.task_id)
+        storage.update_task_status(self.task_id, "completed",
+                                   datetime.now(timezone.utc).isoformat())
+        response = self.post()
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["detail"]["status"], "completed")
+
+    def test_without_background_the_route_stays_synchronous(self):
+        with patch.object(orchestrator, "run_agent", side_effect=HumanReviewTests.fake_agent), \
+             patch.object(orchestrator, "_save_and_test_code", return_value=None):
+            response = self.post(query="")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "completed")
+        self.assertNotIn("orchestration", response.json())
+
+
 class InterruptedOrchestrationTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)

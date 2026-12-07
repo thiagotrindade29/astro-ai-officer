@@ -1,5 +1,5 @@
-
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
+from fastapi.responses import JSONResponse
 from typing import Literal
 
 from app.core.orchestrator import (
@@ -11,6 +11,8 @@ from app.core.orchestrator import (
     create_task_in_office,
     get_office_plan,
     orchestrate_task,
+    queue_orchestration,
+    run_queued_orchestration,
     review_task_in_office,
     update_task_in_office,
 )
@@ -217,8 +219,17 @@ def review_task_endpoint(task_id: int, request: TaskReviewRequest):
 
 
 @router.post("/tasks/{task_id}/orchestrate")
-def orchestrate_task_endpoint(task_id: int):
+def orchestrate_task_endpoint(
+    task_id: int, background_tasks: BackgroundTasks, background: bool = False
+):
     try:
+        if background:
+            # Answer now; the run happens after the response (202 Accepted).
+            task = queue_orchestration(task_id)
+            background_tasks.add_task(run_queued_orchestration, task_id)
+            return JSONResponse(
+                status_code=202, content={**task, "orchestration": "queued"}
+            )
         return orchestrate_task(task_id)
     except TaskNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error))
