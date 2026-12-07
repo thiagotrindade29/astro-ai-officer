@@ -67,6 +67,7 @@ class DashboardAggregationTests(unittest.TestCase):
         self.assertEqual(overview["tasks"], {
             "total": 4, "pending": 1, "in_progress": 1,
             "completed": 1, "failed": 1,
+            "needs_human": 0, "needs_human_task_ids": [],
         })
         self.assertEqual(overview["agents"]["total"], 3)
         self.assertEqual(overview["agents"]["currently_executing"], 0)
@@ -114,6 +115,16 @@ class DashboardAggregationTests(unittest.TestCase):
         self.assertNotIn("output", item)
         self.assertNotIn("error", item)
         self.assertIsNone(item["sandbox_tests"])
+
+    def test_overview_counts_tasks_that_need_human_review(self):
+        self.create_task("Fine", "completed")
+        flagged = self.create_task("Broken code", "completed")
+        storage.set_task_needs_human(flagged, "Os testes pytest do código final continuam falhando.")
+
+        tasks = dashboard.get_dashboard_overview()["tasks"]
+        self.assertEqual(tasks["needs_human"], 1)
+        self.assertEqual(tasks["needs_human_task_ids"], [flagged])
+        self.assertEqual(tasks["completed"], 2)
 
     def test_activity_shows_pytest_status_and_summary_but_not_output(self):
         task_id = self.create_task("Tested code")

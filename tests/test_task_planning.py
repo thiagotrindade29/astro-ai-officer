@@ -810,6 +810,55 @@ class OrchestratorPlanningTests(unittest.TestCase):
         self.assertEqual(result["status"], "completed")
         self.assertTrue(result["executions"][1]["response"].startswith("Testes automáticos"))
 
+    def test_final_code_failing_pytest_flags_task_for_human(self):
+        cases = (
+            # statuses, env, expected code (None = no flag)
+            (["failed"], {"OLLAMA_CORRECTION_ENABLED": "false"}, "SANDBOX_TESTS_FAILED"),
+            (["failed", "failed"], {}, "SANDBOX_TESTS_FAILED"),
+            (["error", "passed"], {}, None),
+            (["timeout"], {}, "SANDBOX_TIMEOUT"),
+            (["passed"], {}, None),
+            (["no_tests"], {}, None),
+            (["unavailable"], {}, None),
+            ([None], {}, None),
+        )
+        for statuses, env, expected in cases:
+            with self.subTest(statuses=statuses, env=env):
+                task_id, result, _tested, warning = self._run_with_sandbox(statuses, env=env)
+                self.assertEqual(result["status"], "completed")
+                self.assertEqual(storage.get_task(task_id)["status"], "completed")
+                if expected is None:
+                    self.assertNotIn("decision", result)
+                    self.assertIsNone(storage.get_task(task_id)["needs_human_reason"])
+                    continue
+                self.assertEqual(result["decision"]["decision"], "NEEDS_HUMAN")
+                self.assertEqual(result["decision"]["code"], expected)
+                reason = storage.get_task(task_id)["needs_human_reason"]
+                self.assertEqual(reason, result["decision"]["reason"])
+                self.assertEqual(result["task"]["needs_human_reason"], reason)
+                warning.assert_any_call(
+                    "quality_decision task_id=%s execution_id=%s code=%s decision=%s reason=%s",
+                    task_id, result["executions"][0]["execution_id"], expected,
+                    "NEEDS_HUMAN", reason,
+                )
+
+    def test_discarded_passing_correction_still_flags_original_failure(self):
+        def worse_quality(_agent, _input, response):
+            return ["DANGEROUS_CALL"] if response == "corrected code" else []
+
+        task_id, result, _tested, _warning = self._run_with_sandbox(
+            ["failed", "passed"], quality=worse_quality)
+        self.assertEqual(result["executions"][0]["response"], "original code")
+        self.assertEqual(result["decision"]["code"], "SANDBOX_TESTS_FAILED")
+
+    def test_needs_human_save_error_does_not_change_orchestration(self):
+        with patch.object(orchestrator, "set_task_needs_human", side_effect=RuntimeError("db")):
+            task_id, result, _tested, warning = self._run_with_sandbox(
+                ["failed"], env={"OLLAMA_CORRECTION_ENABLED": "false"})
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["decision"]["decision"], "NEEDS_HUMAN")
+        warning.assert_any_call("needs_human_save_failed task_id=%s", task_id)
+
     def test_full_plan_executes_in_selected_order(self):
         task_id = self.create_pending_task("Design and implement the user interface")
         with patch.object(orchestrator, "run_agent", self.recording_runner):
@@ -1248,6 +1297,10 @@ class OrchestratorPlanningTests(unittest.TestCase):
                 self.assertIn("failure_code", execution_columns)
                 for column in ("sandbox_status", "sandbox_summary", "sandbox_output"):
                     self.assertIn(column, execution_columns)
+                task_columns = {
+                    row[1] for row in migrated.execute("PRAGMA table_info(tasks)")
+                }
+                self.assertIn("needs_human_reason", task_columns)
                 revision_columns = {
                     row[1] for row in migrated.execute("PRAGMA table_info(task_plan_revisions)")
                 }

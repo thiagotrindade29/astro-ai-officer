@@ -11,6 +11,7 @@ from app.memory.storage import (
     save_execution_sandbox_result,
     set_execution_output,
     save_task_plan,
+    set_task_needs_human,
     fail_execution_and_task_plan,
     transition_task_and_plan_status,
 )
@@ -258,6 +259,49 @@ def _sandbox_section(sandbox_tests):
     if status != "passed" and sandbox_tests.get("output"):
         section += f"\nSaída do pytest:\n{sandbox_tests['output']}"
     return section
+
+
+_SANDBOX_DECISION_CODES = {
+    "failed": "SANDBOX_TESTS_FAILED",
+    "error": "SANDBOX_TESTS_FAILED",
+    "timeout": "SANDBOX_TIMEOUT",
+}
+
+
+def _sandbox_decision(task_id, executions):
+    """NEEDS_HUMAN when the engineer code sent to QA still fails pytest. Never raises.
+
+    Returns {"decision", "code", "reason"} or None.
+    """
+    try:
+        engineer = next(
+            (item for item in reversed(executions)
+             if item["agent_id"] == "software_engineer" and item.get("sandbox_tests")),
+            None,
+        )
+        if engineer is None:
+            return None
+        code = _SANDBOX_DECISION_CODES.get(engineer["sandbox_tests"].get("status"))
+        if code is None:
+            return None
+        try:
+            decision, reason = decide("quality", code)
+        except Exception:
+            decision, reason = NEEDS_HUMAN, "Decision could not be evaluated."
+    except Exception:
+        return None
+    try:
+        set_task_needs_human(task_id, reason)
+    except Exception:
+        logger.warning("needs_human_save_failed task_id=%s", task_id)
+    try:
+        logger.warning(
+            "quality_decision task_id=%s execution_id=%s code=%s decision=%s reason=%s",
+            task_id, engineer.get("execution_id") or "none", code, decision, reason,
+        )
+    except Exception:
+        pass
+    return {"decision": decision, "code": code, "reason": reason}
 
 
 _PYTEST_REPORT_PREFIX = "Testes automáticos (pytest no sandbox):"
@@ -569,13 +613,17 @@ def _orchestrate_task(task_id):
     plan["status"] = "completed"
     plan["updated_at"] = completed_at
 
-    return {
+    decision = _sandbox_decision(task_id, executions)
+    response = {
         "task": get_task(task_id),
         "status": "completed",
         "workflow": [item["agent_id"] for item in plan["agents"]],
         "plan": plan,
         "executions": executions,
     }
+    if decision is not None:
+        response["decision"] = decision
+    return response
 
 
 def _record_failure_decision(task_id, error):

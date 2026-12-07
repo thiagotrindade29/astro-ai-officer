@@ -68,6 +68,7 @@ function renderOverview(data) {
     ["Pending", Number(tasks.pending) || 0, "amber"],
     ["Completed", Number(tasks.completed) || 0, "green"],
     ["Failed", Number(tasks.failed) || 0, "red"],
+    ["Needs human", Number(tasks.needs_human) || 0, "amber"],
   ];
   $("#summary-bars").innerHTML = rows.map(([label, count, color]) => {
     const width = total ? Math.min(100, (count / total) * 100) : 0;

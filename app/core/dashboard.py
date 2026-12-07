@@ -58,13 +58,18 @@ def get_dashboard_overview():
     for task in tasks:
         if task.get("status") in counts:
             counts[task["status"]] += 1
+    needs_human = [task["id"] for task in tasks if task.get("needs_human_reason")]
 
     running = get_executions(status="running", limit=None)
     executing_agents = sorted({row.get("agent_id") for row in running if row.get("agent_id")})
     recent = get_executions(limit=RECENT_EXECUTIONS_LIMIT)
 
     return {
-        "tasks": {"total": len(tasks), **counts},
+        "tasks": {
+            "total": len(tasks), **counts,
+            "needs_human": len(needs_human),
+            "needs_human_task_ids": needs_human,
+        },
         "agents": {
             "total": len(list_agents()),
             "currently_executing": len(executing_agents),

@@ -42,5 +42,24 @@ Critérios de aceite:
   `sandbox_tests` (status e resumo) e a tabela "Recent activity" mostra um selo pytest.
 - Falha ao gravar o resultado não muda a orquestração; sem sandbox, os campos ficam vazios.
 
+### S5-05: decisão humana quando o pytest continua falhando
+Como responsável pela entrega, quero que a tarefa cujo código final não passa no pytest
+fique marcada para revisão humana, para que código quebrado não pareça pronto.
+
+Critérios de aceite:
+- O motor de decisão ganha a categoria `quality`: `SANDBOX_TESTS_FAILED` (status
+  failed/error) e `SANDBOX_TIMEOUT` (timeout) dão `NEEDS_HUMAN` com motivo em português.
+- Vale para o código que segue para o QA: o corrigido, se a correção do S5-02 foi
+  adotada; senão, o original (correção desligada, descartada ou com erro).
+- `passed`, `no_tests`, `unavailable` ou sem sandbox não marcam nada.
+- A tarefa termina `completed` (os agentes rodaram), e `tasks.needs_human_reason` guarda o
+  motivo (migração automática). A resposta de `/orchestrate` traz `decision`
+  (`decision`, `code`, `reason`).
+- Log `quality_decision task_id=... execution_id=... code=... decision=NEEDS_HUMAN reason=...`.
+- O painel conta as tarefas marcadas (`tasks.needs_human` no overview) e mostra a linha
+  "Needs human" no resumo de tarefas.
+- Erro ao gravar a marcação não muda a orquestração.
+
 ## Próximas (a priorizar)
-- S5-05: decisão de "precisa de humano" quando o pytest continua falhando após a correção.
+- S5-06: permitir que o humano limpe a marcação (aprovar ou reabrir a tarefa) pela API.
+- S5-07: tratar `no_tests` (engenheiro não escreveu testes) como aviso de qualidade.

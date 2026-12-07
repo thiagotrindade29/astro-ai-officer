@@ -97,6 +97,12 @@ def initialize_database():
                     REFERENCES task_plan_revisions(plan_id)
             """)
 
+        task_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(tasks)")
+        }
+        if "needs_human_reason" not in task_columns:
+            connection.execute("ALTER TABLE tasks ADD COLUMN needs_human_reason TEXT")
+
         execution_columns = {
             row[1] for row in connection.execute("PRAGMA table_info(agent_executions)")
         }
@@ -573,6 +579,17 @@ def save_execution_sandbox_result(execution_id, status, summary, output):
             SET sandbox_status = ?, sandbox_summary = ?, sandbox_output = ?
             WHERE id = ?
         """, (str(status or ""), str(summary or ""), output, execution_id))
+        connection.commit()
+        return cursor.rowcount > 0
+
+
+def set_task_needs_human(task_id, reason):
+    """Flag a task for human review. Returns True if saved."""
+    with get_connection() as connection:
+        cursor = connection.execute(
+            "UPDATE tasks SET needs_human_reason = ? WHERE id = ?",
+            (str(reason), task_id),
+        )
         connection.commit()
         return cursor.rowcount > 0
 

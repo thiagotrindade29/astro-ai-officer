@@ -14,6 +14,12 @@ def decide(category, code):
     if category == "persistence":
         return STOP, "Persistence failed; state may be unreliable."
 
+    if category == "quality":
+        if code == "SANDBOX_TESTS_FAILED":
+            return NEEDS_HUMAN, "Os testes pytest do código final continuam falhando."
+        if code == "SANDBOX_TIMEOUT":
+            return NEEDS_HUMAN, "Os testes pytest do código final passaram do tempo limite."
+
     if category == "provider":
         if code == "PROVIDER_TIMEOUT":
             return RETRY_ELIGIBLE, "Provider request timed out."
