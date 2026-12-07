@@ -14,6 +14,7 @@ from app.core.orchestrator import (
     get_office_plan,
     orchestrate_task,
     queue_orchestration,
+    queue_positions,
     run_queued_orchestration,
     review_task_in_office,
     update_task_in_office,
@@ -135,9 +136,16 @@ def create_task(request: TaskRequest):
     )
 
 
+def _with_queue_position(task, positions):
+    if task["id"] in positions:
+        return {**task, "queue_position": positions[task["id"]]}
+    return task
+
+
 @router.get("/tasks")
 def list_tasks_endpoint():
-    return get_tasks()
+    positions = queue_positions()
+    return [_with_queue_position(task, positions) for task in get_tasks()]
 
 
 @router.get("/tasks/{task_id}")
@@ -150,7 +158,7 @@ def task_details(task_id: int):
             detail="Task not found",
         )
 
-    return task
+    return _with_queue_position(task, queue_positions())
 
 
 @router.get("/tasks/{task_id}/plan")
@@ -249,7 +257,7 @@ def orchestrate_task_endpoint(
             task = queue_orchestration(task_id)
             background_tasks.add_task(run_queued_orchestration, task_id)
             return JSONResponse(
-                status_code=202, content={**task, "orchestration": "queued"}
+                status_code=202, content={**task, "orchestration": "queued"},
             )
         return orchestrate_task(task_id)
     except TaskNotFoundError as error:

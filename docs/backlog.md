@@ -247,4 +247,22 @@ Critérios de aceite:
 - Overview conta `cancelled`; o painel tem botão "Cancel" (com confirmação) em tarefas
   `pending`/`failed`, filtro "Cancelled" e selo de status próprio.
 
+### S6-07: fila de orquestração (uma por vez)
+Com o `qwen2.5-coder:7b` na CPU, uma orquestração leva ~5 min. Duas ao mesmo tempo disputam
+o Ollama, ficam duas vezes mais lentas e podem passar do `OLLAMA_TIMEOUT` (600 s).
+
+Critérios de aceite:
+- Só uma orquestração roda por vez; as outras esperam em fila, por ordem de chegada (FIFO).
+  Vale para o modo em segundo plano e para o síncrono.
+- `GET /tasks` e `GET /tasks/{id}` trazem `queue_position` (1, 2, ...) para tarefas que
+  esperam a vez; ausente quando não estão na fila.
+- Pedir de novo uma tarefa que já está na fila ou rodando dá 409 `task_not_eligible` (`queued`).
+- Log `orchestration_queued task_id=... position=...` quando a tarefa precisa esperar outra.
+- O painel mostra "Queued · #n" na tarefa que espera, também depois de recarregar a página.
+- Erro numa orquestração libera a vez para a próxima.
+
+Resultado do teste real (07/12/2026, 7b): tarefas 36 e 37 pedidas com 2 s de diferença. A 37
+ficou "Queued · #1" no painel (log `orchestration_queued task_id=37 position=1`) e só começou
+às 20:53:13, quando a 36 terminou (20:53:12). As duas passaram no pytest.
+
 ## Próximas (ideias)

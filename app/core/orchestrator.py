@@ -691,7 +691,7 @@ def _record_failure_decision(task_id, error):
         pass
 
 
-def orchestrate_task(task_id):
+def _orchestrate_and_record(task_id):
     try:
         return _orchestrate_task(task_id)
     except Exception as error:
@@ -700,33 +700,78 @@ def orchestrate_task(task_id):
         raise
 
 
-_queued_lock = threading.Lock()
-_queued_tasks = set()
+# One orchestration at a time (the local model is the bottleneck), first come first served.
+_queue = threading.Condition()
+_waiting = []          # task ids waiting their turn, in arrival order
+_running = [None]      # task id running now
+
+
+def _join_queue(task_id):
+    """Append a task to the queue. Caller holds _queue. Returns its position."""
+    if task_id in _waiting or _running[0] == task_id:
+        raise TaskNotEligibleError("queued")
+    _waiting.append(task_id)
+    position = len(_waiting)
+    if _running[0] is not None or position > 1:
+        # Only logged when the task really has to wait for another one.
+        try:
+            logger.warning("orchestration_queued task_id=%s position=%s", task_id, position)
+        except Exception:
+            pass
+    return position
+
+
+def _run_in_turn(task_id):
+    """Wait for this task's turn, orchestrate it, then hand the turn over."""
+    with _queue:
+        while _running[0] is not None or _waiting[0] != task_id:
+            _queue.wait()
+        _waiting.pop(0)
+        _running[0] = task_id
+    try:
+        return _orchestrate_and_record(task_id)
+    finally:
+        with _queue:
+            _running[0] = None
+            _queue.notify_all()
+
+
+def queue_positions():
+    """{task_id: position} for tasks waiting their turn (1 = next)."""
+    with _queue:
+        return {task_id: index + 1 for index, task_id in enumerate(_waiting)}
+
+
+def orchestrate_task(task_id):
+    """Synchronous orchestration: waits its turn in the queue, then runs."""
+    with _queue:
+        _join_queue(task_id)
+    return _run_in_turn(task_id)
 
 
 def queue_orchestration(task_id):
     """Reserve a pending task for a background run. Returns the task.
 
     Raises TaskNotFoundError, or TaskNotEligibleError when the task is not
-    pending or is already queued (two quick clicks start only one run).
+    pending or is already queued/running (two quick clicks start only one run).
     """
     task = get_task(task_id)
     if task is None:
         raise TaskNotFoundError("Task not found")
-    with _queued_lock:
-        if task["status"] != "pending" or task_id in _queued_tasks:
-            raise TaskNotEligibleError(
-                "queued" if task_id in _queued_tasks else task["status"]
-            )
-        _queued_tasks.add(task_id)
-    return task
+    with _queue:
+        if task_id in _waiting or _running[0] == task_id:
+            raise TaskNotEligibleError("queued")
+        if task["status"] != "pending":
+            raise TaskNotEligibleError(task["status"])
+        position = _join_queue(task_id)
+    return {**task, "queue_position": position}
 
 
 def run_queued_orchestration(task_id):
     """Background body for a queued task. Logs the outcome; never raises."""
     result, decision, code = "failed", None, None
     try:
-        response = orchestrate_task(task_id)
+        response = _run_in_turn(task_id)
         result = response.get("status", "completed")
         decision = (response.get("decision") or {}).get("decision")
         code = (response.get("decision") or {}).get("code")
@@ -738,9 +783,6 @@ def run_queued_orchestration(task_id):
                 decision = decide(category, code)[0]
             except Exception:
                 decision = None
-    finally:
-        with _queued_lock:
-            _queued_tasks.discard(task_id)
     try:
         logger.warning(
             "orchestration_background task_id=%s result=%s decision=%s code=%s",

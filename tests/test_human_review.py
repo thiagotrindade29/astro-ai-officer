@@ -1,6 +1,7 @@
 import importlib
 import sys
 import tempfile
+import threading
 import types
 import unittest
 from datetime import datetime, timezone
@@ -136,6 +137,12 @@ class HumanReviewTests(unittest.TestCase):
         self.assertIsNone(storage.get_task(task_id)["needs_human_reason"])
 
 
+def _leave_queue(task_id):
+    with orchestrator._queue:
+        if task_id in orchestrator._waiting:
+            orchestrator._waiting.remove(task_id)
+
+
 class BackgroundOrchestrationTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -150,7 +157,7 @@ class BackgroundOrchestrationTests(unittest.TestCase):
         self.task_id = storage.create_task("Implement the backend API", "Soma", now)
 
     def tearDown(self):
-        orchestrator._queued_tasks.discard(self.task_id)
+        _leave_queue(self.task_id)
         storage.DB_PATH = self.original_db_path
         self.temp_dir.cleanup()
 
@@ -171,7 +178,7 @@ class BackgroundOrchestrationTests(unittest.TestCase):
                          (self.task_id, "pending", "queued"))
         # TestClient waits for background tasks: the run has finished here.
         self.assertEqual(storage.get_task(self.task_id)["status"], "completed")
-        self.assertNotIn(self.task_id, orchestrator._queued_tasks)
+        self.assertEqual(orchestrator.queue_positions(), {})
         warning.assert_any_call(
             "orchestration_background task_id=%s result=%s decision=%s code=%s",
             self.task_id, "completed", "NEEDS_HUMAN", "SANDBOX_TESTS_FAILED",
@@ -187,7 +194,7 @@ class BackgroundOrchestrationTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 202)
         self.assertEqual(storage.get_task(self.task_id)["status"], "failed")
-        self.assertNotIn(self.task_id, orchestrator._queued_tasks)
+        self.assertEqual(orchestrator.queue_positions(), {})
         logged = [c for c in warning.call_args_list
                   if c.args and c.args[0].startswith("orchestration_background")]
         self.assertEqual(len(logged), 1)
@@ -203,7 +210,7 @@ class BackgroundOrchestrationTests(unittest.TestCase):
         self.assertEqual(response.json()["detail"]["code"], "task_not_eligible")
         self.assertEqual(response.json()["detail"]["status"], "queued")
 
-        orchestrator._queued_tasks.discard(self.task_id)
+        _leave_queue(self.task_id)
         storage.update_task_status(self.task_id, "completed",
                                    datetime.now(timezone.utc).isoformat())
         response = self.post()
@@ -217,6 +224,86 @@ class BackgroundOrchestrationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "completed")
         self.assertNotIn("orchestration", response.json())
+
+
+class OrchestrationQueueTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.original_db_path = storage.DB_PATH
+        storage.DB_PATH = Path(self.temp_dir.name) / "office.db"
+        storage.initialize_database()
+        routes = importlib.import_module("app.api.routes")
+        app = FastAPI()
+        app.include_router(routes.router)
+        self.client = TestClient(app)
+        now = datetime.now(timezone.utc).isoformat()
+        self.first = storage.create_task("Implement the backend API", "Primeira", now)
+        self.second = storage.create_task("Implement the backend API", "Segunda", now)
+
+    def tearDown(self):
+        for task_id in (self.first, self.second):
+            _leave_queue(task_id)
+        storage.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def test_runs_one_at_a_time_in_arrival_order_and_shows_position(self):
+        release = threading.Event()
+        started = threading.Event()
+        order = []
+        active = []
+        overlap = []
+
+        def slow_agent(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+            active.append(task_id)
+            overlap.append(len(set(active)))
+            if task_id == self.first:
+                started.set()
+                release.wait(10)
+            order.append(task_id)
+            active.remove(task_id)
+            return HumanReviewTests.fake_agent(agent_id, task)
+
+        with patch.object(orchestrator, "run_agent", side_effect=slow_agent),              patch.object(orchestrator, "_save_and_test_code", return_value=None),              patch.object(orchestrator.logger, "warning") as warning:
+            first = threading.Thread(target=orchestrator.orchestrate_task, args=(self.first,))
+            first.start()
+            self.assertTrue(started.wait(5))
+            queued = orchestrator.queue_orchestration(self.second)
+            self.assertEqual(queued["queue_position"], 1)
+            second = threading.Thread(target=orchestrator.run_queued_orchestration,
+                                      args=(self.second,))
+            second.start()
+
+            tasks = {task["id"]: task for task in self.client.get("/tasks").json()}
+            self.assertEqual(tasks[self.second]["queue_position"], 1)
+            self.assertNotIn("queue_position", tasks[self.first])
+            self.assertEqual(self.client.get(f"/tasks/{self.second}").json()["queue_position"], 1)
+            again = self.client.post(f"/tasks/{self.second}/orchestrate?background=true")
+            self.assertEqual(again.status_code, 409)
+            self.assertEqual(again.json()["detail"]["status"], "queued")
+            self.assertEqual(storage.get_task(self.second)["status"], "pending")
+
+            release.set()
+            first.join(10)
+            second.join(10)
+
+        self.assertEqual(max(overlap), 1)
+        self.assertEqual(order[0], self.first)
+        self.assertEqual(order[-1], self.second)
+        self.assertEqual(storage.get_task(self.second)["status"], "completed")
+        self.assertEqual(orchestrator.queue_positions(), {})
+        warning.assert_any_call("orchestration_queued task_id=%s position=%s", self.second, 1)
+
+    def test_failure_hands_the_turn_to_the_next_task(self):
+        def broken_agent(*args, **kwargs):
+            raise RuntimeError("boom")
+
+        with patch.object(orchestrator, "run_agent", side_effect=broken_agent):
+            with self.assertRaises(Exception):
+                orchestrator.orchestrate_task(self.first)
+        self.assertIsNone(orchestrator._running[0])
+        with patch.object(orchestrator, "run_agent", side_effect=HumanReviewTests.fake_agent),              patch.object(orchestrator, "_save_and_test_code", return_value=None):
+            self.assertEqual(orchestrator.orchestrate_task(self.second)["status"], "completed")
+        self.assertEqual(storage.get_task(self.first)["status"], "failed")
 
 
 class CancelTaskTests(unittest.TestCase):

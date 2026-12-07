@@ -150,6 +150,9 @@ function renderActivity(data) {
 
 function taskActions(task) {
   const id = escapeHtml(task.id);
+  if (task.queue_position && task.status === "pending") {
+    return `<span class="muted-value"><span class="spinner"></span> Queued · #${escapeHtml(task.queue_position)}</span>`;
+  }
   if (orchestrating.has(task.id) || task.status === "in_progress") {
     return '<span class="muted-value"><span class="spinner"></span> Orchestrating…</span>';
   }
@@ -245,8 +248,12 @@ async function orchestrateTask(taskId) {
   orchestrating.add(taskId);
   await loadTasks();
   try {
-    await tasksApi.orchestrate(taskId);
-    showToast(`Task #${taskId}: orchestration queued. The panel updates when it finishes.`);
+    const queued = await tasksApi.orchestrate(taskId);
+    const busy = queued.queue_position > 1
+      || lastTasks.some((task) => task.status === "in_progress" && task.id !== taskId);
+    showToast(busy
+      ? `Task #${taskId} queued (#${queued.queue_position}). It runs when the current orchestration finishes.`
+      : `Task #${taskId}: orchestration queued. The panel updates when it finishes.`);
   } catch (error) {
     orchestrating.delete(taskId);
     showToast(`Task #${taskId} could not start: ${error.message}`);
