@@ -66,7 +66,7 @@ class DashboardAggregationTests(unittest.TestCase):
 
         self.assertEqual(overview["tasks"], {
             "total": 4, "pending": 1, "in_progress": 1,
-            "completed": 1, "failed": 1,
+            "completed": 1, "failed": 1, "cancelled": 0,
             "needs_human": 0, "needs_human_task_ids": [],
         })
         self.assertEqual(overview["agents"]["total"], 3)

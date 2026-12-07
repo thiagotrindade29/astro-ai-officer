@@ -26,6 +26,10 @@ class TaskReviewRequest(BaseModel):
     note: str | None = Field(default=None, max_length=500)
 
 
+class TaskCancelRequest(BaseModel):
+    note: str | None = Field(default=None, max_length=500)
+
+
 class TaskResponse(BaseModel):
     id: int
     title: str

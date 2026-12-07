@@ -4,10 +4,12 @@ from typing import Literal
 
 from app.core.orchestrator import (
     AgentExecutionFailure,
+    TaskNotCancellableError,
     TaskNotEligibleError,
     TaskNotFlaggedError,
     TaskNotFoundError,
     TaskStatusPersistenceError,
+    cancel_task_in_office,
     create_task_in_office,
     get_office_plan,
     orchestrate_task,
@@ -36,6 +38,7 @@ from app.memory.storage import (
 from app.models.schemas import (
     TaskRequest,
     AgentRunRequest,
+    TaskCancelRequest,
     TaskReviewRequest,
     TaskStatusUpdateRequest,
 )
@@ -212,6 +215,24 @@ def review_task_endpoint(task_id: int, request: TaskReviewRequest):
             status_code=409,
             detail={
                 "code": "task_not_flagged",
+                "message": str(error),
+                "status": error.status,
+            },
+        )
+
+
+@router.post("/tasks/{task_id}/cancel")
+def cancel_task_endpoint(task_id: int, request: TaskCancelRequest | None = None):
+    """Cancel a pending or failed task; its history is kept."""
+    try:
+        return cancel_task_in_office(task_id, request.note if request else None)
+    except TaskNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except TaskNotCancellableError as error:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "task_not_cancellable",
                 "message": str(error),
                 "status": error.status,
             },

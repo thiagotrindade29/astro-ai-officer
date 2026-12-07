@@ -52,6 +52,8 @@ Dois containers sobem:
    os botões *Approve*/*Reopen* ficam na lista e no detalhe, ou
    `POST /tasks/{id}/review` com `{"action": "approve" | "reopen", "note": "..."}`.
    *Reopen* volta a tarefa para `pending` para orquestrar de novo.
+10. **Cancelar**: botão *Cancel* (tarefas `pending`/`failed`) ou `POST /tasks/{id}/cancel`
+    com `{"note": "..."}` opcional. O histórico fica; para desfazer, PATCH de status para `pending`.
 
 ## Pelo PowerShell
 
@@ -97,6 +99,7 @@ python -m pytest -q
 | `sandbox_correction` | Rodada de correção pelo pytest |
 | `quality_decision` | Tarefa marcada `NEEDS_HUMAN` |
 | `orchestration_background` | Fim de uma orquestração em segundo plano (resultado, decisão, código) |
+| `task_cancelled` | Tarefa cancelada (status anterior) |
 | `human_review` | Revisão humana (approve/reopen) |
 | `orchestration_interrupted` | Ao subir, tarefas presas por reinício viraram `failed` (pode voltar a `pending` e rodar de novo) |
 

@@ -665,6 +665,26 @@ def review_task_needs_human(task_id, action, note, reviewed_at):
         return cursor.rowcount > 0
 
 
+CANCELLABLE_STATUSES = ("pending", "failed")
+
+
+def cancel_task(task_id, note, cancelled_at):
+    """Move a pending/failed task to cancelled, keeping its history. True if done."""
+    with get_connection() as connection:
+        cursor = connection.execute("""
+            UPDATE tasks
+            SET status = 'cancelled',
+                updated_at = ?,
+                needs_human_reason = NULL,
+                human_review = 'cancelled',
+                human_review_note = ?,
+                human_reviewed_at = ?
+            WHERE id = ? AND status IN ('pending', 'failed')
+        """, (cancelled_at, note, cancelled_at, task_id))
+        connection.commit()
+        return cursor.rowcount > 0
+
+
 def set_execution_output(execution_id, output):
     """Replace the output of a completed execution. Returns True if saved."""
     if isinstance(execution_id, bool) or not isinstance(execution_id, int):

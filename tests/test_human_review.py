@@ -219,6 +219,91 @@ class BackgroundOrchestrationTests(unittest.TestCase):
         self.assertNotIn("orchestration", response.json())
 
 
+class CancelTaskTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.original_db_path = storage.DB_PATH
+        storage.DB_PATH = Path(self.temp_dir.name) / "office.db"
+        storage.initialize_database()
+        routes = importlib.import_module("app.api.routes")
+        app = FastAPI()
+        app.include_router(routes.router)
+        self.client = TestClient(app)
+        self.now = datetime.now(timezone.utc).isoformat()
+
+    def tearDown(self):
+        storage.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def task(self, status="pending"):
+        task_id = storage.create_task("string", "string", self.now)
+        if status == "cancelled":
+            storage.cancel_task(task_id, None, self.now)
+        elif status != "pending":
+            storage.update_task_status(task_id, status, self.now)
+        return task_id
+
+    def test_cancel_pending_and_failed_keeps_history_and_logs(self):
+        for status in ("pending", "failed"):
+            with self.subTest(status=status):
+                task_id = self.task(status)
+                with patch.object(orchestrator.logger, "warning") as warning:
+                    response = self.client.post(f"/tasks/{task_id}/cancel",
+                                                json={"note": "  tarefa de teste  "})
+                self.assertEqual(response.status_code, 200)
+                task = response.json()
+                self.assertEqual(task["status"], "cancelled")
+                self.assertEqual(task["human_review"], "cancelled")
+                self.assertEqual(task["human_review_note"], "tarefa de teste")
+                self.assertTrue(task["human_reviewed_at"])
+                self.assertEqual(storage.get_task(task_id)["title"], "string")
+                warning.assert_any_call("task_cancelled task_id=%s previous_status=%s",
+                                        task_id, status)
+
+    def test_cancel_without_body_works(self):
+        task_id = self.task()
+        response = self.client.post(f"/tasks/{task_id}/cancel")
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.json()["human_review_note"])
+
+    def test_cancel_rejects_other_statuses_missing_task_and_long_note(self):
+        for status in ("completed", "in_progress", "cancelled"):
+            with self.subTest(status=status):
+                task_id = self.task(status)
+                response = self.client.post(f"/tasks/{task_id}/cancel")
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(response.json()["detail"]["code"], "task_not_cancellable")
+                self.assertEqual(response.json()["detail"]["status"], status)
+                self.assertEqual(storage.get_task(task_id)["status"], status)
+        self.assertEqual(self.client.post("/tasks/999999/cancel").status_code, 404)
+        task_id = self.task()
+        self.assertEqual(self.client.post(f"/tasks/{task_id}/cancel",
+                                          json={"note": "x" * 501}).status_code, 422)
+        self.assertEqual(storage.get_task(task_id)["status"], "pending")
+
+    def test_cancelled_task_is_not_orchestrated_but_can_be_restored(self):
+        task_id = self.task()
+        self.client.post(f"/tasks/{task_id}/cancel")
+        for query in ("", "?background=true"):
+            with self.subTest(query=query):
+                response = self.client.post(f"/tasks/{task_id}/orchestrate{query}")
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(response.json()["detail"]["code"], "task_not_eligible")
+        self.assertEqual(storage.get_task_plan_revisions(task_id), [])
+
+        response = self.client.patch(f"/tasks/{task_id}/status", json={"status": "pending"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "pending")
+
+    def test_overview_counts_cancelled(self):
+        from app.core.dashboard import get_dashboard_overview
+
+        self.client.post(f"/tasks/{self.task()}/cancel")
+        self.task()
+        tasks = get_dashboard_overview()["tasks"]
+        self.assertEqual((tasks["total"], tasks["pending"], tasks["cancelled"]), (2, 1, 1))
+
+
 class InterruptedOrchestrationTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)

@@ -9,6 +9,7 @@ const TASK_FILTERS = {
   in_progress: (task) => task.status === "in_progress",
   completed: (task) => task.status === "completed",
   failed: (task) => task.status === "failed",
+  cancelled: (task) => task.status === "cancelled",
   needs_human: (task) => Boolean(task.needs_human_reason),
 };
 let taskFilter = "all";
@@ -53,7 +54,7 @@ function formatDuration(seconds) {
 }
 
 function statusClass(status) {
-  const known = ["completed", "failed", "running", "executing", "pending", "idle", "in_progress"];
+  const known = ["completed", "failed", "running", "executing", "pending", "idle", "in_progress", "cancelled"];
   return known.includes(status) ? status.replace("_", "-") : "unknown";
 }
 
@@ -160,6 +161,9 @@ function taskActions(task) {
     buttons.push(`<button class="task-action approve" type="button" data-action="approve" data-task="${id}">Approve</button>`);
     buttons.push(`<button class="task-action reopen" type="button" data-action="reopen" data-task="${id}">Reopen</button>`);
   }
+  if (["pending", "failed"].includes(task.status)) {
+    buttons.push(`<button class="task-action cancel" type="button" data-action="cancel" data-task="${id}">Cancel</button>`);
+  }
   buttons.push(`<button class="task-action details" type="button" data-action="details" data-task="${id}">Details</button>`);
   return buttons.join("");
 }
@@ -247,6 +251,22 @@ async function orchestrateTask(taskId) {
     orchestrating.delete(taskId);
     showToast(`Task #${taskId} could not start: ${error.message}`);
   }
+  loadDashboard({ quiet: true });
+}
+
+async function cancelTask(taskId) {
+  const note = window.prompt(`Cancel task #${taskId}? Its history is kept. Optional note:`, "");
+  if (note === null) {
+    loadDashboard({ quiet: true });
+    return;
+  }
+  try {
+    await tasksApi.cancel(taskId, note.trim().slice(0, 500));
+    showToast(`Task #${taskId} cancelled.`);
+  } catch (error) {
+    showToast(`Cancel failed: ${error.message}`);
+  }
+  lastTasksSignature = "";
   loadDashboard({ quiet: true });
 }
 
@@ -411,6 +431,7 @@ function handleTaskAction(event) {
   }
   button.disabled = true;
   if (button.dataset.action === "orchestrate") orchestrateTask(taskId);
+  else if (button.dataset.action === "cancel") cancelTask(taskId);
   else reviewTask(taskId, button.dataset.action);
 }
 $("#tasks-body").addEventListener("click", handleTaskAction);

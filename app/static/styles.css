@@ -1420,3 +1420,10 @@ tbody tr:hover {
   white-space:pre-wrap;
   word-break:break-word
 }
+.status-pill.cancelled {
+  color:#8f9aab;
+  background:rgba(143,154,171,.12)
+}
+.task-action.cancel {
+  color:#c3a6a6
+}

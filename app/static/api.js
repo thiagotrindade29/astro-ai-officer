@@ -43,6 +43,8 @@ export const tasksApi = {
   executions: (taskId) => getJson(`/tasks/${taskId}/executions`),
   create: (title, description) => sendJson("POST", "/tasks", { title, description }),
   orchestrate: (taskId) => sendJson("POST", `/tasks/${taskId}/orchestrate?background=true`),
+  cancel: (taskId, note) =>
+    sendJson("POST", `/tasks/${taskId}/cancel`, note ? { note } : {}),
   review: (taskId, action, note) =>
     sendJson("POST", `/tasks/${taskId}/review`, note ? { action, note } : { action }),
 };

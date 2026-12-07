@@ -233,4 +233,18 @@ Resultado (07/12/2026): `docker port` mostra `127.0.0.1:8000`; localhost respond
 rede local não responde. Na primeira recriação o Docker Desktop ainda segurava a porta antiga
 ("ports are not available"); um segundo `docker compose up -d` resolveu.
 
+### S6-06: cancelar tarefa
+Tarefas antigas de teste (#2 a #5, com títulos como "string") ficam `pending` para sempre e
+não há como tirá-las da fila sem apagar o histórico.
+
+Critérios de aceite:
+- `POST /tasks/{id}/cancel` com `{"note": "..."}` opcional (até 500 caracteres): status
+  `cancelled`, registrado em `human_review = "cancelled"`, nota e data; limpa `needs_human_reason`.
+- Só tarefas `pending` ou `failed`; senão 409 `task_not_cancellable` (com o status); 404 se não existe.
+- Tarefa cancelada não é orquestrada (409 `task_not_eligible`); pode voltar a `pending` pelo
+  PATCH de status, se for engano.
+- Log `task_cancelled task_id=... previous_status=...`.
+- Overview conta `cancelled`; o painel tem botão "Cancel" (com confirmação) em tarefas
+  `pending`/`failed`, filtro "Cancelled" e selo de status próprio.
+
 ## Próximas (ideias)

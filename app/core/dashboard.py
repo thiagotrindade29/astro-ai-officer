@@ -53,7 +53,7 @@ def _execution_summary(execution):
 def get_dashboard_overview():
     tasks = get_tasks()
     counts = {status: 0 for status in (
-        "pending", "in_progress", "completed", "failed"
+        "pending", "in_progress", "completed", "failed", "cancelled"
     )}
     for task in tasks:
         if task.get("status") in counts:

@@ -815,6 +815,33 @@ def review_task_in_office(task_id, action, note=None):
     return get_task(task_id)
 
 
+class TaskNotCancellableError(Exception):
+    def __init__(self, status):
+        self.status = status
+        super().__init__(f"Task cannot be cancelled from status '{status}'")
+
+
+def cancel_task_in_office(task_id, note=None):
+    """Cancel a pending or failed task. Returns the updated task."""
+    from app.memory.storage import cancel_task
+
+    task = get_task(task_id)
+    if task is None:
+        raise TaskNotFoundError("Task not found")
+    note = (note or "").strip() or None
+    if not cancel_task(task_id, note, datetime.now(timezone.utc).isoformat()):
+        current = get_task(task_id)
+        if current is None:
+            raise TaskNotFoundError("Task not found")
+        raise TaskNotCancellableError(current["status"])
+    try:
+        logger.warning("task_cancelled task_id=%s previous_status=%s",
+                       task_id, task["status"])
+    except Exception:
+        pass
+    return get_task(task_id)
+
+
 def update_task_in_office(task_id, status):
     now = datetime.now(timezone.utc).isoformat()
 
