@@ -56,6 +56,9 @@ Dois containers sobem:
    *Reopen* volta a tarefa para `pending` para orquestrar de novo.
 10. **Cancelar**: botão *Cancel* (tarefas `pending`/`failed`) ou `POST /tasks/{id}/cancel`
     com `{"note": "..."}` opcional. O histórico fica; para desfazer, PATCH de status para `pending`.
+11. **Tentar de novo**: botão *Retry* (tarefas `failed` sem revisão humana pendente) ou
+    `POST /tasks/{id}/retry`. A tarefa volta a `pending` e entra na fila em segundo plano (202);
+    o histórico anterior fica. Tarefa marcada *Needs human* segue pelo *Approve*/*Reopen*.
 
 ## Pelo PowerShell
 
@@ -104,6 +107,7 @@ python -m pytest -q
 | `orchestration_resumed` | Ao subir, tarefas que estavam na fila voltaram a ela |
 | `orchestration_background` | Fim de uma orquestração em segundo plano (resultado, decisão, código) |
 | `task_cancelled` | Tarefa cancelada (status anterior) |
+| `task_retry` | Tarefa `failed` voltou para a fila pelo *Retry* |
 | `human_review` | Revisão humana (approve/reopen) |
 | `orchestration_interrupted` | Ao subir, tarefas presas por reinício viraram `failed` (pode voltar a `pending` e rodar de novo) |
 

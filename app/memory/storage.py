@@ -712,6 +712,18 @@ def cancel_task(task_id, note, cancelled_at):
         return cursor.rowcount > 0
 
 
+def retry_task(task_id, retried_at):
+    """Move a failed task with no pending human review back to pending. True if done."""
+    with get_connection() as connection:
+        cursor = connection.execute("""
+            UPDATE tasks
+            SET status = 'pending', updated_at = ?
+            WHERE id = ? AND status = 'failed' AND needs_human_reason IS NULL
+        """, (retried_at, task_id))
+        connection.commit()
+        return cursor.rowcount > 0
+
+
 def set_execution_output(execution_id, output):
     """Replace the output of a completed execution. Returns True if saved."""
     if isinstance(execution_id, bool) or not isinstance(execution_id, int):

@@ -8,8 +8,10 @@ from app.core.orchestrator import (
     TaskNotEligibleError,
     TaskNotFlaggedError,
     TaskNotFoundError,
+    TaskNotRetryableError,
     TaskStatusPersistenceError,
     cancel_task_in_office,
+    retry_task_in_office,
     create_task_in_office,
     get_office_plan,
     orchestrate_task,
@@ -245,6 +247,35 @@ def cancel_task_endpoint(task_id: int, request: TaskCancelRequest | None = None)
                 "status": error.status,
             },
         )
+
+
+@router.post("/tasks/{task_id}/retry")
+def retry_task_endpoint(task_id: int, background_tasks: BackgroundTasks):
+    """Run a failed task again in the background; its history is kept."""
+    try:
+        task = retry_task_in_office(task_id)
+    except TaskNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except TaskNotRetryableError as error:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "task_not_retryable",
+                "message": str(error),
+                "status": error.status,
+            },
+        )
+    except TaskNotEligibleError as error:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "task_not_eligible",
+                "message": str(error),
+                "status": error.status,
+            },
+        )
+    background_tasks.add_task(run_queued_orchestration, task_id)
+    return JSONResponse(status_code=202, content={**task, "orchestration": "queued"})
 
 
 @router.post("/tasks/{task_id}/orchestrate")

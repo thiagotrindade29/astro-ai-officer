@@ -529,6 +529,70 @@ class InterruptedOrchestrationTests(unittest.TestCase):
         warning.assert_not_called()
 
 
+class RetryTaskTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.original_db_path = storage.DB_PATH
+        storage.DB_PATH = Path(self.temp_dir.name) / "office.db"
+        storage.initialize_database()
+        routes = importlib.import_module("app.api.routes")
+        app = FastAPI()
+        app.include_router(routes.router)
+        self.client = TestClient(app)
+        self.now = datetime.now(timezone.utc).isoformat()
+        self.task_id = storage.create_task("Implement the backend API", "Soma", self.now)
+
+    def tearDown(self):
+        _leave_queue(self.task_id)
+        storage.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def test_retry_failed_task_queues_and_runs_again_keeping_history(self):
+        def broken_agent(*args, **kwargs):
+            raise RuntimeError("boom")
+
+        with patch.object(orchestrator, "run_agent", side_effect=broken_agent):
+            self.client.post(f"/tasks/{self.task_id}/orchestrate?background=true")
+        self.assertEqual(storage.get_task(self.task_id)["status"], "failed")
+        plans_before = len(storage.get_task_plan_revisions(self.task_id))
+
+        with patch.object(orchestrator, "run_agent", side_effect=HumanReviewTests.fake_agent), \
+             patch.object(orchestrator, "_save_and_test_code",
+                          return_value={"status": "passed", "summary": "1 passed"}), \
+             patch.dict("os.environ", {"AI_PROVIDER": "mock"}), \
+             patch.object(orchestrator.logger, "warning") as warning:
+            response = self.client.post(f"/tasks/{self.task_id}/retry")
+
+        self.assertEqual(response.status_code, 202)
+        body = response.json()
+        self.assertEqual((body["status"], body["orchestration"], body["queue_position"]),
+                         ("pending", "queued", 1))
+        self.assertEqual(storage.get_task(self.task_id)["status"], "completed")
+        self.assertGreater(len(storage.get_task_plan_revisions(self.task_id)), plans_before)
+        self.assertEqual(orchestrator.queue_positions(), {})
+        warning.assert_any_call("task_retry task_id=%s", self.task_id)
+
+    def test_retry_rejects_other_statuses_flagged_and_missing(self):
+        for status in ("pending", "completed", "in_progress"):
+            with self.subTest(status=status):
+                task_id = storage.create_task("x", "y", self.now)
+                if status != "pending":
+                    storage.update_task_status(task_id, status, self.now)
+                response = self.client.post(f"/tasks/{task_id}/retry")
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(response.json()["detail"]["code"], "task_not_retryable")
+                self.assertEqual(response.json()["detail"]["status"], status)
+                self.assertEqual(storage.get_task(task_id)["status"], status)
+
+        storage.update_task_status(self.task_id, "failed", self.now)
+        storage.set_task_needs_human(self.task_id, "SANDBOX_TESTS_FAILED")
+        response = self.client.post(f"/tasks/{self.task_id}/retry")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["detail"]["status"], "needs_human")
+        self.assertEqual(storage.get_task(self.task_id)["status"], "failed")
+        self.assertEqual(self.client.post("/tasks/999999/retry").status_code, 404)
+
+
 class RootRouteTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)

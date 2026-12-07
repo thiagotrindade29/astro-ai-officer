@@ -932,6 +932,37 @@ def cancel_task_in_office(task_id, note=None):
     return get_task(task_id)
 
 
+class TaskNotRetryableError(Exception):
+    def __init__(self, status):
+        self.status = status
+        super().__init__(f"Task cannot be retried from status '{status}'")
+
+
+def retry_task_in_office(task_id):
+    """Put a failed task back to pending and in the background queue.
+
+    Returns the queued task (with queue_position); the caller starts
+    run_queued_orchestration. Tasks flagged for human review go through
+    Approve/Reopen instead.
+    """
+    from app.memory.storage import retry_task
+
+    task = get_task(task_id)
+    if task is None:
+        raise TaskNotFoundError("Task not found")
+    if not retry_task(task_id, datetime.now(timezone.utc).isoformat()):
+        current = get_task(task_id)
+        if current is None:
+            raise TaskNotFoundError("Task not found")
+        status = "needs_human" if current.get("needs_human_reason") else current["status"]
+        raise TaskNotRetryableError(status)
+    try:
+        logger.warning("task_retry task_id=%s", task_id)
+    except Exception:
+        pass
+    return queue_orchestration(task_id)
+
+
 def update_task_in_office(task_id, status):
     now = datetime.now(timezone.utc).isoformat()
 

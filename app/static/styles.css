@@ -1304,6 +1304,10 @@ tbody tr:hover {
   color:var(--amber);
   border-color:#5e4a2c
 }
+.task-action.retry {
+  color:var(--cyan);
+  border-color:#2c4f5e
+}
 .needs-human-badge,.review-badge {
   display:block;
   margin-top:4px;

@@ -283,4 +283,23 @@ Resultado do teste real (07/12/2026, 7b): tarefas 38 e 39 enfileiradas; com a 38
 task_ids=38` (failed) e `orchestration_resumed task_ids=39`; a 39 rodou sozinha, pytest
 `3 passed`, `completed`, `queued_at` limpo.
 
+### S6-09: tentar de novo tarefa que falhou
+Uma tarefa `failed` sem pedido de revisão humana (ex.: a #38, interrompida pelo reinício do
+S6-08) só volta pelo PATCH de status e depois um clique em Orchestrate. Falta um "tentar de
+novo" de um clique.
+
+Critérios de aceite:
+- `POST /tasks/{id}/retry`: tarefa `failed` volta a `pending` e entra na fila em segundo plano
+  (202, com `queue_position` e `"orchestration": "queued"`), como o Orchestrate do S6-01.
+- Só tarefas `failed` sem `needs_human_reason`; senão 409 `task_not_retryable` (com o status).
+  Tarefa marcada para revisão humana segue pelo Approve/Reopen. 404 se não existe.
+- O histórico (planos e execuções anteriores) é mantido; a nova rodada cria um plano novo.
+- Log `task_retry task_id=...`.
+- O painel mostra botão "Retry" nas tarefas `failed` sem revisão pendente, na lista e no detalhe.
+
+Resultado do teste real (07/12/2026, 7b): a #38 (`failed` pelo reinício do S6-08) mostrou o
+botão Retry no painel; um clique deu o toast "orchestration queued" e a tarefa foi para
+In Progress. Logs `task_retry task_id=38` e `orchestration_background task_id=38
+result=completed`; pytest `1 passed`. A execução antiga (#88, failed) continua no histórico.
+
 ## Próximas (ideias)

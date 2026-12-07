@@ -164,6 +164,9 @@ function taskActions(task) {
     buttons.push(`<button class="task-action approve" type="button" data-action="approve" data-task="${id}">Approve</button>`);
     buttons.push(`<button class="task-action reopen" type="button" data-action="reopen" data-task="${id}">Reopen</button>`);
   }
+  if (task.status === "failed" && !task.needs_human_reason) {
+    buttons.push(`<button class="task-action retry" type="button" data-action="retry" data-task="${id}">Retry</button>`);
+  }
   if (["pending", "failed"].includes(task.status)) {
     buttons.push(`<button class="task-action cancel" type="button" data-action="cancel" data-task="${id}">Cancel</button>`);
   }
@@ -244,11 +247,11 @@ async function loadTasks() {
   }
 }
 
-async function orchestrateTask(taskId) {
+async function orchestrateTask(taskId, { retry = false } = {}) {
   orchestrating.add(taskId);
   await loadTasks();
   try {
-    const queued = await tasksApi.orchestrate(taskId);
+    const queued = await (retry ? tasksApi.retry(taskId) : tasksApi.orchestrate(taskId));
     const busy = queued.queue_position > 1
       || lastTasks.some((task) => task.status === "in_progress" && task.id !== taskId);
     showToast(busy
@@ -356,7 +359,9 @@ async function openTaskDetail(taskId) {
       : "";
     const actions = task.needs_human_reason
       ? `<div class="task-actions detail-actions"><button class="task-action approve" type="button" data-action="approve" data-task="${escapeHtml(task.id)}">Approve</button><button class="task-action reopen" type="button" data-action="reopen" data-task="${escapeHtml(task.id)}">Reopen</button></div>`
-      : "";
+      : task.status === "failed"
+        ? `<div class="task-actions detail-actions"><button class="task-action retry" type="button" data-action="retry" data-task="${escapeHtml(task.id)}">Retry</button></div>`
+        : "";
     const planHtml = plan
       ? `<p class="detail-meta">Plan #${escapeHtml(plan.plan_id)} · ${escapeHtml(plan.status)} · ${(plan.execution_order || []).map(escapeHtml).join(" → ")}</p>`
       : '<p class="detail-meta">No plan yet.</p>';
@@ -438,6 +443,10 @@ function handleTaskAction(event) {
   }
   button.disabled = true;
   if (button.dataset.action === "orchestrate") orchestrateTask(taskId);
+  else if (button.dataset.action === "retry") {
+    orchestrateTask(taskId, { retry: true });
+    if ($("#task-detail").open) $("#task-detail").close();
+  }
   else if (button.dataset.action === "cancel") cancelTask(taskId);
   else reviewTask(taskId, button.dataset.action);
 }
