@@ -78,6 +78,8 @@ diz se o `astro-sandbox` está no ar. Sem ele a orquestração continua, mas sem
 12. **Editar**: botão *Edit* no detalhe (tarefas `pending`/`failed`) ou `PATCH /tasks/{id}` com
     `{"title": "...", "description": "..."}` (um ou os dois). Bom para corrigir uma descrição
     vaga antes do *Retry*; a próxima rodada já usa o texto novo.
+13. **Relatório**: *Download report* no detalhe ou `GET /tasks/{id}/report` baixa `task_<id>.md`
+    com descrição, plano, código final, pytest, parecer do QA e a tabela de execuções.
 
 ## Pelo PowerShell
 

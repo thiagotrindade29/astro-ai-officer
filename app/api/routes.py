@@ -1,5 +1,5 @@
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from typing import Literal
 
 from app.core.orchestrator import (
@@ -27,6 +27,7 @@ from app.core.orchestrator import (
 )
 from app.agents.errors import ExecutionFailure
 from app.providers.health import check_ai_provider
+from app.core.task_report import build_task_report
 from app.core.sandbox_tests import sandbox_health
 from app.core.dashboard import (
     get_dashboard_activity,
@@ -237,6 +238,19 @@ def edit_task_endpoint(task_id: int, request: TaskEditRequest):
             },
         )
     return _with_queue_position(task, queue_positions())
+
+
+@router.get("/tasks/{task_id}/report")
+def task_report_endpoint(task_id: int):
+    """Markdown report (plan, final code, pytest, QA, executions) as a download."""
+    report = build_task_report(task_id)
+    if report is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return Response(
+        content=report,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="task_{task_id}.md"'},
+    )
 
 
 @router.get("/tasks/{task_id}/plan")

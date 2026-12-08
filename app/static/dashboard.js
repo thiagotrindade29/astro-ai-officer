@@ -431,7 +431,8 @@ async function openTaskDetail(taskId) {
     if (["pending", "failed"].includes(task.status)) {
       buttons.push(`<button class="task-action edit" type="button" data-action="edit" data-task="${id}">Edit</button>`);
     }
-    const actions = buttons.length ? `<div class="task-actions detail-actions">${buttons.join("")}</div>` : "";
+    buttons.push(`<a class="task-action report" href="/tasks/${id}/report" download="task_${id}.md">Download report</a>`);
+    const actions = `<div class="task-actions detail-actions">${buttons.join("")}</div>`;
     detailTask = task;
     const planHtml = plan
       ? `<p class="detail-meta">Plan #${escapeHtml(plan.plan_id)} · ${escapeHtml(plan.status)} · ${(plan.execution_order || []).map(escapeHtml).join(" → ")}</p>`

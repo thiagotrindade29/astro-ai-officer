@@ -530,4 +530,24 @@ Resultado do teste real (08/12/2026): ao reiniciar o app, `data/backups/office-2
 passou no `PRAGMA integrity_check` (`ok`) e tinha as mesmas 48 tarefas do banco (111
 execuções). Um segundo restart logo depois não criou outra cópia (menos de 24 h).
 
+### S6-21: relatório da tarefa para baixar
+O resultado de uma tarefa (código final, pytest, parecer do QA) só existe dentro do painel.
+Guardar ou mandar para alguém exige copiar de vários blocos do detalhe.
+
+Critérios de aceite:
+- `GET /tasks/{id}/report` devolve um Markdown (`text/markdown`, download `task_<id>.md`) com:
+  status e revisão humana, descrição, plano ativo, código final (o bloco de código do último
+  engenheiro do plano ativo), resultado e saída do pytest, relatório do QA e uma tabela com
+  todas as execuções (agente, status, início, duração, pytest, falha). 404 se a tarefa não existe.
+- Conteúdo gerado pelo modelo vai dentro de cercas de código mais longas que qualquer sequência de
+  crases do texto: o texto do modelo não quebra a formatação do relatório.
+- Tarefa sem plano ou sem execuções também gera relatório ("Sem plano ainda", "Nenhum código").
+- O detalhe da tarefa no painel tem o link "Download report".
+
+Resultado do teste real (08/12/2026): `GET /tasks/46/report` deu 200, `text/markdown`, anexo
+`task_46.md`. O relatório traz como código final o da execução #108 (a 2ª correção, e não a
+1ª tentativa), `passed: 1 passed`, o parecer do QA cercado e a tabela com as 4 execuções e a
+evolução do pytest (#107 `1 failed` → #108 `1 passed`). No painel, Details da #46 mostra
+"Download report" apontando para o mesmo endereço.
+
 ## Próximas (ideias)

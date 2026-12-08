@@ -1321,6 +1321,11 @@ tbody tr:hover {
   display:grid;
   gap:4px
 }
+a.task-action.report {
+  text-decoration:none;
+  display:inline-flex;
+  align-items:center
+}
 .task-action.edit {
   color:var(--blue);
   border-color:#2c3c5e
