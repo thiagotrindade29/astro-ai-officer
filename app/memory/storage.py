@@ -737,6 +737,21 @@ def cancel_task(task_id, note, cancelled_at):
         return cursor.rowcount > 0
 
 
+def edit_task(task_id, fields, edited_at):
+    """Change title/description of a pending or failed task. True if done."""
+    allowed = {k: v for k, v in fields.items() if k in ("title", "description")}
+    if not allowed:
+        return False
+    assignments = ", ".join(f"{name} = ?" for name in allowed)
+    with get_connection() as connection:
+        cursor = connection.execute(f"""
+            UPDATE tasks SET {assignments}, updated_at = ?
+            WHERE id = ? AND status IN ('pending', 'failed')
+        """, (*allowed.values(), edited_at, task_id))
+        connection.commit()
+        return cursor.rowcount > 0
+
+
 def retry_task(task_id, retried_at):
     """Move a failed task with no pending human review back to pending. True if done."""
     with get_connection() as connection:

@@ -8,9 +8,11 @@ from app.core.orchestrator import (
     TaskNotEligibleError,
     TaskNotFlaggedError,
     TaskNotFoundError,
+    TaskNotEditableError,
     TaskNotRetryableError,
     TaskStatusPersistenceError,
     cancel_task_in_office,
+    edit_task_in_office,
     retry_task_in_office,
     create_task_in_office,
     get_office_plan,
@@ -43,6 +45,7 @@ from app.models.schemas import (
     TaskRequest,
     AgentRunRequest,
     TaskCancelRequest,
+    TaskEditRequest,
     TaskReviewRequest,
     TaskStatusUpdateRequest,
 )
@@ -175,6 +178,25 @@ def task_details(task_id: int):
         )
 
     return _with_queue_position(task, queue_positions(), get_running_progress())
+
+
+@router.patch("/tasks/{task_id}")
+def edit_task_endpoint(task_id: int, request: TaskEditRequest):
+    """Fix the title/description of a pending or failed task."""
+    try:
+        task = edit_task_in_office(task_id, request.title, request.description)
+    except TaskNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except TaskNotEditableError as error:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "task_not_editable",
+                "message": str(error),
+                "status": error.status,
+            },
+        )
+    return _with_queue_position(task, queue_positions())
 
 
 @router.get("/tasks/{task_id}/plan")

@@ -1304,6 +1304,20 @@ tbody tr:hover {
   color:var(--amber);
   border-color:#5e4a2c
 }
+.task-form.task-edit-form {
+  grid-template-columns:1fr;
+  padding:0;
+  margin:0 0 12px;
+  border-bottom:0
+}
+.task-edit-form label {
+  display:grid;
+  gap:4px
+}
+.task-action.edit {
+  color:var(--blue);
+  border-color:#2c3c5e
+}
 .task-action.retry {
   color:var(--cyan);
   border-color:#2c4f5e

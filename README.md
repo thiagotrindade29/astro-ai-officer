@@ -61,6 +61,9 @@ Dois containers sobem:
 11. **Tentar de novo**: botão *Retry* (tarefas `failed` sem revisão humana pendente) ou
     `POST /tasks/{id}/retry`. A tarefa volta a `pending` e entra na fila em segundo plano (202);
     o histórico anterior fica. Tarefa marcada *Needs human* segue pelo *Approve*/*Reopen*.
+12. **Editar**: botão *Edit* no detalhe (tarefas `pending`/`failed`) ou `PATCH /tasks/{id}` com
+    `{"title": "...", "description": "..."}` (um ou os dois). Bom para corrigir uma descrição
+    vaga antes do *Retry*; a próxima rodada já usa o texto novo.
 
 ## Pelo PowerShell
 
@@ -109,6 +112,7 @@ python -m pytest -q
 | `orchestration_resumed` | Ao subir, tarefas que estavam na fila voltaram a ela |
 | `orchestration_background` | Fim de uma orquestração em segundo plano (resultado, decisão, código) |
 | `task_cancelled` | Tarefa cancelada (status anterior) |
+| `task_edited` | Título/descrição alterados (campos) |
 | `task_retry` | Tarefa `failed` voltou para a fila pelo *Retry* |
 | `human_review` | Revisão humana (approve/reopen) |
 | `orchestration_interrupted` | Ao subir, tarefas presas por reinício viraram `failed` (pode voltar a `pending` e rodar de novo) |

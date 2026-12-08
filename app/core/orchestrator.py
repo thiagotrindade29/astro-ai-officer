@@ -932,6 +932,32 @@ def cancel_task_in_office(task_id, note=None):
     return get_task(task_id)
 
 
+class TaskNotEditableError(Exception):
+    def __init__(self, status):
+        self.status = status
+        super().__init__(f"Task cannot be edited from status '{status}'")
+
+
+def edit_task_in_office(task_id, title=None, description=None):
+    """Edit title/description of a pending or failed task. Returns the task."""
+    from app.memory.storage import edit_task
+
+    fields = {k: v for k, v in (("title", title), ("description", description))
+              if v is not None}
+    if get_task(task_id) is None:
+        raise TaskNotFoundError("Task not found")
+    if not edit_task(task_id, fields, datetime.now(timezone.utc).isoformat()):
+        current = get_task(task_id)
+        if current is None:
+            raise TaskNotFoundError("Task not found")
+        raise TaskNotEditableError(current["status"])
+    try:
+        logger.warning("task_edited task_id=%s fields=%s", task_id, ",".join(fields))
+    except Exception:
+        pass
+    return get_task(task_id)
+
+
 class TaskNotRetryableError(Exception):
     def __init__(self, status):
         self.status = status

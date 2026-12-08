@@ -355,6 +355,39 @@ function renderExecutions(executions) {
   }).join("");
 }
 
+let detailTask = null;
+
+function showEditForm(taskId) {
+  if (!detailTask || detailTask.id !== taskId) return;
+  const description = $("#task-detail-body .detail-description");
+  if (!description || $("#task-edit-form")) return;
+  description.outerHTML = `<form class="task-form task-edit-form" id="task-edit-form" data-task="${escapeHtml(taskId)}"><label>Title<input name="title" required minlength="3" maxlength="200" value="${escapeHtml(detailTask.title)}"></label><label>Description<textarea name="description" required minlength="3" maxlength="5000" rows="4">${escapeHtml(detailTask.description)}</textarea></label><div class="task-actions"><button class="task-action" type="submit">Save</button><button class="task-action cancel" type="button" data-action="edit-cancel" data-task="${escapeHtml(taskId)}">Cancel</button></div></form>`;
+  $("#task-edit-form textarea").focus();
+}
+
+async function saveTaskEdit(form) {
+  const taskId = Number(form.dataset.task);
+  const title = form.elements.title.value.trim();
+  const description = form.elements.description.value.trim();
+  const fields = {};
+  if (title !== detailTask?.title) fields.title = title;
+  if (description !== detailTask?.description) fields.description = description;
+  if (!Object.keys(fields).length) {
+    openTaskDetail(taskId);
+    return;
+  }
+  form.querySelectorAll("button").forEach((button) => { button.disabled = true; });
+  try {
+    await tasksApi.edit(taskId, fields);
+    showToast(`Task #${taskId} updated.`);
+  } catch (error) {
+    showToast(`Edit failed: ${error.message}`);
+  }
+  lastTasksSignature = "";
+  loadDashboard({ quiet: true });
+  openTaskDetail(taskId);
+}
+
 async function openTaskDetail(taskId) {
   const dialog = $("#task-detail");
   dialog.dataset.task = String(taskId);
@@ -374,11 +407,19 @@ async function openTaskDetail(taskId) {
     const review = task.human_review
       ? `<p class="detail-meta">Human review: ${escapeHtml(task.human_review)} · ${escapeHtml(formatDate(task.human_reviewed_at))}${task.human_review_note ? ` · “${escapeHtml(task.human_review_note)}”` : ""}</p>`
       : "";
-    const actions = task.needs_human_reason
-      ? `<div class="task-actions detail-actions"><button class="task-action approve" type="button" data-action="approve" data-task="${escapeHtml(task.id)}">Approve</button><button class="task-action reopen" type="button" data-action="reopen" data-task="${escapeHtml(task.id)}">Reopen</button></div>`
-      : task.status === "failed"
-        ? `<div class="task-actions detail-actions"><button class="task-action retry" type="button" data-action="retry" data-task="${escapeHtml(task.id)}">Retry</button></div>`
-        : "";
+    const id = escapeHtml(task.id);
+    const buttons = [];
+    if (task.needs_human_reason) {
+      buttons.push(`<button class="task-action approve" type="button" data-action="approve" data-task="${id}">Approve</button>`);
+      buttons.push(`<button class="task-action reopen" type="button" data-action="reopen" data-task="${id}">Reopen</button>`);
+    } else if (task.status === "failed") {
+      buttons.push(`<button class="task-action retry" type="button" data-action="retry" data-task="${id}">Retry</button>`);
+    }
+    if (["pending", "failed"].includes(task.status)) {
+      buttons.push(`<button class="task-action edit" type="button" data-action="edit" data-task="${id}">Edit</button>`);
+    }
+    const actions = buttons.length ? `<div class="task-actions detail-actions">${buttons.join("")}</div>` : "";
+    detailTask = task;
     const planHtml = plan
       ? `<p class="detail-meta">Plan #${escapeHtml(plan.plan_id)} · ${escapeHtml(plan.status)} · ${(plan.execution_order || []).map(escapeHtml).join(" → ")}</p>`
       : '<p class="detail-meta">No plan yet.</p>';
@@ -454,8 +495,12 @@ function handleTaskAction(event) {
   if (!button) return;
   const taskId = Number(button.dataset.task);
   if (!Number.isInteger(taskId)) return;
-  if (button.dataset.action === "details") {
+  if (button.dataset.action === "details" || button.dataset.action === "edit-cancel") {
     openTaskDetail(taskId);
+    return;
+  }
+  if (button.dataset.action === "edit") {
+    showEditForm(taskId);
     return;
   }
   button.disabled = true;
@@ -469,6 +514,11 @@ function handleTaskAction(event) {
 }
 $("#tasks-body").addEventListener("click", handleTaskAction);
 $("#task-detail-body").addEventListener("click", handleTaskAction);
+$("#task-detail-body").addEventListener("submit", (event) => {
+  if (event.target.id !== "task-edit-form") return;
+  event.preventDefault();
+  saveTaskEdit(event.target);
+});
 $("#task-detail-close").addEventListener("click", () => $("#task-detail").close());
 $("#task-filter").addEventListener("change", (event) => {
   taskFilter = event.target.value;

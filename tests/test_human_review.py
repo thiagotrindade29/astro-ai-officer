@@ -643,6 +643,82 @@ class TaskProgressTests(unittest.TestCase):
                          ("extra_agent", None, 3))
 
 
+class EditTaskTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.original_db_path = storage.DB_PATH
+        storage.DB_PATH = Path(self.temp_dir.name) / "office.db"
+        storage.initialize_database()
+        routes = importlib.import_module("app.api.routes")
+        app = FastAPI()
+        app.include_router(routes.router)
+        self.client = TestClient(app)
+        self.now = "2026-01-01T00:00:00+00:00"
+
+    def tearDown(self):
+        storage.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def task(self, status="pending"):
+        task_id = storage.create_task("string", "string", self.now)
+        if status == "cancelled":
+            storage.cancel_task(task_id, None, self.now)
+        elif status != "pending":
+            storage.update_task_status(task_id, status, self.now)
+        return task_id
+
+    def test_edit_pending_and_failed_updates_text_and_logs(self):
+        for status in ("pending", "failed"):
+            with self.subTest(status=status):
+                task_id = self.task(status)
+                with patch.object(orchestrator.logger, "warning") as warning:
+                    response = self.client.patch(f"/tasks/{task_id}", json={
+                        "title": "  Funcao soma  ", "description": "Implementar soma(a, b)"})
+                self.assertEqual(response.status_code, 200)
+                task = response.json()
+                self.assertEqual((task["title"], task["description"], task["status"]),
+                                 ("Funcao soma", "Implementar soma(a, b)", status))
+                self.assertNotEqual(task["updated_at"], self.now)
+                warning.assert_any_call("task_edited task_id=%s fields=%s",
+                                        task_id, "title,description")
+
+    def test_edit_only_one_field_keeps_the_other(self):
+        task_id = self.task()
+        response = self.client.patch(f"/tasks/{task_id}", json={"description": "Nova descricao"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual((response.json()["title"], response.json()["description"]),
+                         ("string", "Nova descricao"))
+
+    def test_edit_validation(self):
+        task_id = self.task()
+        for body in ({}, {"title": "  ab  "}, {"title": "x" * 201},
+                     {"description": "x" * 5001}, {"title": None, "description": None}):
+            with self.subTest(body=body):
+                self.assertEqual(self.client.patch(f"/tasks/{task_id}", json=body).status_code, 422)
+        self.assertEqual(storage.get_task(task_id)["title"], "string")
+
+    def test_edit_rejects_other_statuses_and_missing(self):
+        for status in ("in_progress", "completed", "cancelled"):
+            with self.subTest(status=status):
+                task_id = self.task(status)
+                response = self.client.patch(f"/tasks/{task_id}", json={"title": "Novo titulo"})
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(response.json()["detail"]["code"], "task_not_editable")
+                self.assertEqual(response.json()["detail"]["status"], status)
+                self.assertEqual(storage.get_task(task_id)["title"], "string")
+        self.assertEqual(self.client.patch("/tasks/999999", json={"title": "Novo"}).status_code, 404)
+
+    def test_queued_task_can_be_edited_and_keeps_its_place(self):
+        task_id = self.task()
+        orchestrator.queue_orchestration(task_id)
+        try:
+            response = self.client.patch(f"/tasks/{task_id}", json={"title": "Novo titulo"})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["queue_position"], 1)
+        finally:
+            _leave_queue(task_id)
+
+
 class RootRouteTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)

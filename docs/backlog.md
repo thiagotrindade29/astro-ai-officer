@@ -322,4 +322,23 @@ Sequência pela API: software_engineer 1/2 (21:11:16), sem agente entre 21:11:55
 (rodando o pytest; o painel volta para "Orchestrating…"), qa_engineer 2/2 (21:12:01),
 `completed` às 21:14:08. Pytest `3 passed`.
 
+### S6-11: editar título e descrição da tarefa
+Quando o modelo erra porque a descrição ficou vaga (ex.: "string" nas tarefas antigas), o único
+jeito era criar outra tarefa. Corrigir o texto e usar o Retry do S6-09 mantém o histórico junto.
+
+Critérios de aceite:
+- `PATCH /tasks/{id}` com `title` e/ou `description` (mesmos limites da criação: 3–200 e
+  3–5000 caracteres; espaços nas pontas são removidos). Sem nenhum dos dois: 422.
+- Só tarefas `pending` (inclusive na fila: a próxima rodada já usa o texto novo) ou `failed`;
+  senão 409 `task_not_editable` (com o status). 404 se não existe.
+- `updated_at` muda; planos e execuções anteriores ficam como estavam.
+- Log `task_edited task_id=... fields=title,description`.
+- O detalhe da tarefa no painel tem botão "Edit" (tarefas `pending`/`failed`) que abre os campos
+  já preenchidos, com Save e Cancel.
+
+Resultado do teste real (07/12/2026, 7b): a tarefa 41 foi criada com a descrição "string". No
+painel, Details → Edit abriu os campos já preenchidos; a descrição nova foi digitada e salva
+(toast "Task #41 updated.", log `task_edited task_id=41 fields=description`). Orquestrada em
+seguida: o código usa `dobro_mais_um` (5 vezes), pytest `2 passed`, `completed`.
+
 ## Próximas (ideias)
