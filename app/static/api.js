@@ -51,6 +51,10 @@ export const tasksApi = {
     sendJson("POST", `/tasks/${taskId}/review`, note ? { action, note } : { action }),
 };
 
+export const healthApi = {
+  ai: () => getJson("/health/ai"),
+};
+
 export const dashboardApi = {
   overview: () => getJson("/dashboard/overview"),
   agents: () => getJson("/dashboard/agents"),

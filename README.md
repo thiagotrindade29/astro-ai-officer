@@ -32,6 +32,11 @@ Dois containers sobem:
 
 ## Fluxo de uma tarefa
 
+Antes de orquestrar, confira o Ollama: o painel mostra "Ollama · <modelo>" com ponto verde
+quando está pronto, ou "Ollama offline" / "Model not installed" com ponto vermelho
+(`GET /health/ai`). Sem o Ollama pronto, *Orchestrate* e *Retry* respondem 503
+`ai_provider_unavailable` e a tarefa não é tocada.
+
 1. **Criar**: pelo painel (seção *Tasks*) ou `POST /tasks`.
 2. **Orquestrar**: botão *Orchestrate* (roda em segundo plano; o painel avisa quando termina)
    ou `POST /tasks/{id}/orchestrate`. Com `?background=true` a API responde `202` na hora;

@@ -379,4 +379,27 @@ com `If-None-Match` o servidor responde `304`. No navegador, a segunda carga sem
 trafegou só cabeçalhos (300 bytes, corpo 0). Uma linha temporária no fim do `dashboard.js`
 apareceu na recarga normal seguinte (28 KB baixados); a linha foi removida depois do teste.
 
+### S6-14: saber se o Ollama está pronto antes de orquestrar
+Se o Ollama está desligado ou o modelo do `.env` não foi baixado, a orquestração entra na fila,
+roda e só falha no primeiro agente (`PROVIDER_COMMUNICATION_ERROR`), deixando uma tarefa
+`failed` à toa. O painel mostra só "Office connected", que não diz nada sobre o Ollama.
+
+Critérios de aceite:
+- `GET /health/ai` devolve `{"provider", "status", "model", "message"}`; com `AI_PROVIDER=ollama`,
+  `status` é `ready`, `offline` (não responde em `OLLAMA_URL`, espera até 3 s) ou
+  `model_missing` (o `OLLAMA_MODEL` não aparece em `/api/tags`). Outros provedores: `not_checked`.
+- O resultado fica guardado por 10 s, para o painel (que atualiza a cada 5 s) não pesar no Ollama.
+- `POST /tasks/{id}/orchestrate` (os dois modos) e `POST /tasks/{id}/retry` respondem 503
+  `ai_provider_unavailable` (com `status` e `message`) quando o Ollama não está `ready`, sem
+  mexer na tarefa. A retomada da fila ao subir o app não passa por essa checagem.
+- O painel mostra, abaixo de "Office connected", "Ollama · qwen2.5-coder:7b" com ponto verde, ou
+  o problema com ponto vermelho ("Ollama offline" / "Model not installed").
+
+Resultado do teste real (07/12/2026): `GET /health/ai` deu `ready` com `qwen2.5-coder:7b`, e o
+painel mostrou "Ollama · qwen2.5-coder:7b" com ponto verde. Contra o Ollama real, dentro do
+container: com um modelo inexistente deu `model_missing` (com a dica `ollama pull`), e com uma
+porta fechada deu `offline`. Um segundo uvicorn com `OLLAMA_MODEL=modelo-inexistente:1b`
+respondeu 503 `ai_provider_unavailable` ao orquestrar, e foi encerrado depois. Com a resposta
+`offline` simulada no navegador, o painel mostrou "Ollama offline" com ponto vermelho.
+
 ## Próximas (ideias)

@@ -214,6 +214,13 @@ button {
   background:#51d5a0;
   box-shadow:0 0 0 3px #51d5a018
 }
+.connection-dot.problem {
+  background:#ff6b6b;
+  box-shadow:0 0 0 3px #ff6b6b18
+}
+.connection-state.ai-state {
+  padding-top:0
+}
 .sidebar-foot {
   border-top:1px solid #202530;
   padding:13px 10px 0;

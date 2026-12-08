@@ -24,6 +24,7 @@ from app.core.orchestrator import (
     update_task_in_office,
 )
 from app.agents.errors import ExecutionFailure
+from app.providers.health import check_ai_provider
 from app.core.dashboard import (
     get_dashboard_activity,
     get_dashboard_agents,
@@ -105,6 +106,25 @@ def health_check():
         "status": "online",
         "office": "Astro AI Office",
     }
+
+
+@router.get("/health/ai")
+def ai_health_check():
+    return check_ai_provider()
+
+
+def _require_ai_ready():
+    """503 before touching the task when the AI provider cannot answer."""
+    health = check_ai_provider()
+    if health["status"] in ("offline", "model_missing"):
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "ai_provider_unavailable",
+                "status": health["status"],
+                "message": health["message"],
+            },
+        )
 
 
 # --------------------------------------------------
@@ -288,6 +308,7 @@ def cancel_task_endpoint(task_id: int, request: TaskCancelRequest | None = None)
 @router.post("/tasks/{task_id}/retry")
 def retry_task_endpoint(task_id: int, background_tasks: BackgroundTasks):
     """Run a failed task again in the background; its history is kept."""
+    _require_ai_ready()
     try:
         task = retry_task_in_office(task_id)
     except TaskNotFoundError as error:
@@ -318,6 +339,7 @@ def retry_task_endpoint(task_id: int, background_tasks: BackgroundTasks):
 def orchestrate_task_endpoint(
     task_id: int, background_tasks: BackgroundTasks, background: bool = False
 ):
+    _require_ai_ready()
     try:
         if background:
             # Answer now; the run happens after the response (202 Accepted).

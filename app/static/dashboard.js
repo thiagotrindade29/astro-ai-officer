@@ -1,4 +1,4 @@
-import { dashboardApi, tasksApi } from "./api.js";
+import { dashboardApi, healthApi, tasksApi } from "./api.js";
 
 const ACTIVITY_PAGE_SIZE = 8;
 const REFRESH_INTERVAL_MS = 5_000;
@@ -431,6 +431,29 @@ async function openTaskDetail(taskId) {
   }
 }
 
+const AI_LABELS = {
+  ready: (health) => `${health.provider === "ollama" ? "Ollama" : health.provider} · ${health.model}`,
+  offline: () => "Ollama offline",
+  model_missing: (health) => `Model not installed · ${health.model}`,
+  not_checked: (health) => `AI provider · ${health.provider}`,
+};
+
+async function loadAiHealth() {
+  try {
+    const health = await healthApi.ai();
+    const label = (AI_LABELS[health.status] || AI_LABELS.not_checked)(health);
+    $("#ai-label").textContent = label;
+    $("#ai-state").title = health.message || "";
+    $("#ai-dot").classList.toggle("connected", health.status === "ready");
+    $("#ai-dot").classList.toggle("problem", ["offline", "model_missing"].includes(health.status));
+  } catch {
+    $("#ai-label").textContent = "AI provider unknown";
+    $("#ai-state").title = "";
+    $("#ai-dot").classList.remove("connected");
+    $("#ai-dot").classList.add("problem");
+  }
+}
+
 async function loadDashboard({ keepPage = true, quiet = false } = {}) {
   if (isRefreshing) return;
   isRefreshing = true;
@@ -444,6 +467,7 @@ async function loadDashboard({ keepPage = true, quiet = false } = {}) {
     renderAgents(snapshot.agents);
     renderActivity(snapshot.activity);
     await loadTasks();
+    loadAiHealth();
     $("#agents-error").classList.add("hidden");
     $("#activity-error").classList.add("hidden");
     $("#dashboard-error").classList.add("hidden");
