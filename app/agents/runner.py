@@ -105,6 +105,8 @@ def run_agent(
             input_data=task,
             started_at=get_timestamp(),
             plan_id=plan_id,
+            provider=provider_name,
+            model=model,
         )
     except Exception as error:
         raise PersistenceFailure(

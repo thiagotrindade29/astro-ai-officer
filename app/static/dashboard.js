@@ -345,7 +345,7 @@ function executionCard(execution, isCorrection) {
   const pytest = sandbox
     ? `<p class="detail-meta">pytest: ${escapeHtml(sandbox.status)}${sandbox.summary ? ` (${escapeHtml(sandbox.summary)})` : ""}</p>`
     : "";
-  return `<article class="detail-execution"><header><strong>${escapeHtml(execution.agent_id)}</strong> <small>#${escapeHtml(execution.id)}</small> ${role}<span class="status-pill table-status ${statusClass(status)}"><i></i>${escapeHtml(status.replace("_", " "))}</span>${pytestBadge(sandbox)}</header><p class="detail-meta">${escapeHtml(formatDate(execution.started_at))} → ${escapeHtml(formatDate(execution.finished_at))}</p>${pytest}${failure}${detailBlock("Saída do pytest", execution.sandbox_output)}${detailBlock(execution.agent_id === "software_engineer" ? "Código / resposta" : "Resposta", execution.output)}</article>`;
+  return `<article class="detail-execution"><header><strong>${escapeHtml(execution.agent_id)}</strong> <small>#${escapeHtml(execution.id)}</small> ${role}<span class="status-pill table-status ${statusClass(status)}"><i></i>${escapeHtml(status.replace("_", " "))}</span>${pytestBadge(sandbox)}</header><p class="detail-meta">${escapeHtml(formatDate(execution.started_at))} → ${escapeHtml(formatDate(execution.finished_at))}${execution.model ? ` · ${escapeHtml(execution.model)}` : ""}</p>${pytest}${failure}${detailBlock("Saída do pytest", execution.sandbox_output)}${detailBlock(execution.agent_id === "software_engineer" ? "Código / resposta" : "Resposta", execution.output)}</article>`;
 }
 
 function renderExecutions(executions) {
@@ -543,6 +543,10 @@ async function loadQuality() {
     $("#quality-success-count").textContent = `${quality.completed} completed · ${quality.failed} failed`;
     $("#quality-duration").textContent = formatDuration(quality.average_run_seconds);
     $("#quality-runs").textContent = `${quality.runs} runs in ${quality.days} days`;
+    const models = quality.by_model || [];
+    $("#quality-models-body").innerHTML = models.length
+      ? models.map((item) => `<tr><td>${escapeHtml(item.model || "unknown (before S6-24)")}</td><td>${escapeHtml(item.runs)}</td><td>${percent(item.pytest.first_try_rate)} <small>(${escapeHtml(item.pytest.passed_first_try)}/${escapeHtml(item.pytest.runs)})</small></td><td>${percent(item.pytest.final_pass_rate)}</td><td>${percent(item.success_rate)}</td><td>${escapeHtml(formatDuration(item.average_run_seconds))}</td></tr>`).join("")
+      : '<tr><td colspan="6">No runs in this period.</td></tr>';
   } catch {
     // keep the last values; the dashboard error banner already reports refresh problems
   }

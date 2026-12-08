@@ -17,7 +17,7 @@ def db(monkeypatch, tmp_path):
     storage.initialize_database()
 
 
-def _run(created, engineer_results, status="completed", minutes=4):
+def _run(created, engineer_results, status="completed", minutes=4, model=None):
     """One orchestration run: engineer executions with pytest results, then QA."""
     stamp = created.isoformat()
     task_id = storage.create_task("Funcao", "Implementar", stamp)
@@ -29,13 +29,13 @@ def _run(created, engineer_results, status="completed", minutes=4):
         for result in engineer_results:
             connection.execute(
                 "INSERT INTO agent_executions (task_id, agent_id, input, status, started_at, "
-                "finished_at, plan_id, sandbox_status) VALUES (?, 'software_engineer', 'x', "
-                "'completed', ?, ?, ?, ?)", (task_id, stamp, stamp, plan_id, result))
+                "finished_at, plan_id, sandbox_status, model) VALUES (?, 'software_engineer', "
+                "'x', 'completed', ?, ?, ?, ?, ?)", (task_id, stamp, stamp, plan_id, result, model))
         end = (created + timedelta(minutes=minutes)).isoformat()
         connection.execute(
             "INSERT INTO agent_executions (task_id, agent_id, input, status, started_at, "
-            "finished_at, plan_id) VALUES (?, 'qa_engineer', 'x', 'completed', ?, ?, ?)",
-            (task_id, stamp, end, plan_id))
+            "finished_at, plan_id, model) VALUES (?, 'qa_engineer', 'x', 'completed', ?, ?, ?, ?)",
+            (task_id, stamp, end, plan_id, model))
         connection.execute("UPDATE task_plan_revisions SET status = ?, created_at = ? "
                            "WHERE plan_id = ?", (status, stamp, plan_id))
         connection.commit()
@@ -78,3 +78,30 @@ def test_quality_route_validates_days(db):
     assert response.json()["days"] == 30
     assert client.get("/dashboard/quality?days=0").status_code == 422
     assert client.get("/dashboard/quality?days=366").status_code == 422
+
+
+def test_quality_by_model(db):
+    recent = NOW - timedelta(days=1)
+    _run(recent, ["passed"], model="qwen2.5-coder:7b", minutes=4)
+    _run(recent, ["failed", "passed"], model="qwen2.5-coder:7b", minutes=6)
+    _run(recent, ["failed", "failed"], status="failed", model="qwen2.5-coder:3b")
+    _run(recent, ["passed"])                                   # before S6-24: no model
+
+    by_model = {item["model"]: item for item in get_quality(days=30, now=NOW)["by_model"]}
+    assert list(by_model) == ["qwen2.5-coder:7b", "qwen2.5-coder:3b", None]
+    seven = by_model["qwen2.5-coder:7b"]
+    assert (seven["runs"], seven["success_rate"], seven["average_run_seconds"]) == (2, 1.0, 300.0)
+    assert (seven["pytest"]["first_try_rate"], seven["pytest"]["final_pass_rate"]) == (0.5, 1.0)
+    three = by_model["qwen2.5-coder:3b"]
+    assert (three["runs"], three["failed"], three["pytest"]["not_passed"]) == (1, 1, 1)
+    assert by_model[None]["runs"] == 1
+
+
+def test_runner_records_provider_and_model(db, monkeypatch):
+    from app.agents import runner
+
+    monkeypatch.setenv("AI_PROVIDER", "mock")
+    task_id = storage.create_task("Funcao", "Implementar", NOW.isoformat())
+    runner.run_agent("software_engineer", "Implementar soma", task_id=task_id)
+    execution = storage.get_executions(task_id=task_id)[0]
+    assert (execution["provider"], execution["model"]) == ("mock", "mock-v1")

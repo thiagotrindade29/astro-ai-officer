@@ -121,7 +121,8 @@ def initialize_database():
             connection.execute(
                 "ALTER TABLE agent_executions ADD COLUMN failure_code TEXT"
             )
-        for column in ("sandbox_status", "sandbox_summary", "sandbox_output"):
+        for column in ("sandbox_status", "sandbox_summary", "sandbox_output",
+                       "provider", "model"):
             if column not in execution_columns:
                 connection.execute(
                     f"ALTER TABLE agent_executions ADD COLUMN {column} TEXT"
@@ -516,6 +517,8 @@ def create_execution(
     input_data,
     started_at,
     plan_id=None,
+    provider=None,
+    model=None,
 ):
     with get_connection() as connection:
         if plan_id is not None:
@@ -533,15 +536,19 @@ def create_execution(
                 input,
                 status,
                 started_at,
-                plan_id
+                plan_id,
+                provider,
+                model
             )
-            VALUES (?, ?, ?, 'running', ?, ?)
+            VALUES (?, ?, ?, 'running', ?, ?, ?, ?)
         """, (
             task_id,
             agent_id,
             input_data,
             started_at,
             plan_id,
+            provider,
+            model,
         ))
 
         connection.commit()

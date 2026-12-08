@@ -1330,6 +1330,16 @@ tbody tr:hover {
   gap:12px;
   padding:4px 18px 18px
 }
+.quality-models {
+  padding:0 18px 18px
+}
+.quality-models table {
+  width:100%;
+  font-size:11px
+}
+.quality-models small {
+  color:#6f7a8c
+}
 .quality-stat {
   display:grid;
   gap:3px;

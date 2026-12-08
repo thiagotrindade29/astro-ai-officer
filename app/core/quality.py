@@ -1,4 +1,7 @@
-"""How well the office does: pytest on the first try, after correction, run time (S6-23)."""
+"""How well the office does: pytest on the first try, after correction, run time.
+
+S6-23 overall metrics; S6-24 the same metrics per model.
+"""
 
 from datetime import datetime, timedelta, timezone
 
@@ -19,6 +22,61 @@ def _rate(part, whole):
     return round(part / whole, 3) if whole else None
 
 
+def _run_model(items):
+    """Model of a run: the engineer's, else the first agent's that recorded one."""
+    for execution in items:
+        if execution["agent_id"] == "software_engineer" and execution.get("model"):
+            return execution["model"]
+    for execution in items:
+        if execution.get("model"):
+            return execution["model"]
+    return None
+
+
+class _Totals:
+    def __init__(self):
+        self.runs = self.completed = self.failed = 0
+        self.with_pytest = self.first_try = self.after_correction = 0
+        self.durations = []
+
+    def add(self, status, items):
+        self.runs += 1
+        self.completed += status == "completed"
+        self.failed += status == "failed"
+        tested = [e["sandbox_status"] for e in items
+                  if e["agent_id"] == "software_engineer" and e["sandbox_status"]]
+        if tested:
+            self.with_pytest += 1
+            if tested[0] == "passed":
+                self.first_try += 1
+            elif tested[-1] == "passed":
+                self.after_correction += 1
+        if status == "completed":
+            starts = [s for s in (_parse(e["started_at"]) for e in items) if s]
+            ends = [e for e in (_parse(e["finished_at"]) for e in items) if e]
+            if starts and ends:
+                self.durations.append((max(ends) - min(starts)).total_seconds())
+
+    def as_dict(self):
+        return {
+            "runs": self.runs,
+            "completed": self.completed,
+            "failed": self.failed,
+            "success_rate": _rate(self.completed, self.completed + self.failed),
+            "pytest": {
+                "runs": self.with_pytest,
+                "passed_first_try": self.first_try,
+                "passed_after_correction": self.after_correction,
+                "not_passed": self.with_pytest - self.first_try - self.after_correction,
+                "first_try_rate": _rate(self.first_try, self.with_pytest),
+                "final_pass_rate": _rate(self.first_try + self.after_correction,
+                                         self.with_pytest),
+            },
+            "average_run_seconds": (round(sum(self.durations) / len(self.durations), 1)
+                                    if self.durations else None),
+        }
+
+
 def get_quality(days=DEFAULT_DAYS, now=None):
     """Metrics over orchestration runs (plan revisions) created in the last `days`."""
     now = now or datetime.now(timezone.utc)
@@ -27,51 +85,22 @@ def get_quality(days=DEFAULT_DAYS, now=None):
         plans = [dict(row) for row in connection.execute(
             "SELECT plan_id, status, created_at FROM task_plan_revisions")]
         executions = [dict(row) for row in connection.execute("""
-            SELECT plan_id, agent_id, sandbox_status, started_at, finished_at
+            SELECT plan_id, agent_id, model, sandbox_status, started_at, finished_at
             FROM agent_executions WHERE plan_id IS NOT NULL ORDER BY id""")]
     by_plan = {}
     for execution in executions:
         by_plan.setdefault(execution["plan_id"], []).append(execution)
 
-    runs = completed = failed = 0
-    with_pytest = first_try = after_correction = 0
-    durations = []
+    overall = _Totals()
+    per_model = {}
     for plan in plans:
         created = _parse(plan["created_at"])
         if created is None or created < since:
             continue
-        runs += 1
-        completed += plan["status"] == "completed"
-        failed += plan["status"] == "failed"
         items = by_plan.get(plan["plan_id"], [])
-        tested = [e["sandbox_status"] for e in items
-                  if e["agent_id"] == "software_engineer" and e["sandbox_status"]]
-        if tested:
-            with_pytest += 1
-            if tested[0] == "passed":
-                first_try += 1
-            elif tested[-1] == "passed":
-                after_correction += 1
-        if plan["status"] == "completed":
-            starts = [_parse(e["started_at"]) for e in items]
-            ends = [_parse(e["finished_at"]) for e in items]
-            starts, ends = [s for s in starts if s], [e for e in ends if e]
-            if starts and ends:
-                durations.append((max(ends) - min(starts)).total_seconds())
+        overall.add(plan["status"], items)
+        per_model.setdefault(_run_model(items), _Totals()).add(plan["status"], items)
 
-    return {
-        "days": days,
-        "runs": runs,
-        "completed": completed,
-        "failed": failed,
-        "success_rate": _rate(completed, completed + failed),
-        "pytest": {
-            "runs": with_pytest,
-            "passed_first_try": first_try,
-            "passed_after_correction": after_correction,
-            "not_passed": with_pytest - first_try - after_correction,
-            "first_try_rate": _rate(first_try, with_pytest),
-            "final_pass_rate": _rate(first_try + after_correction, with_pytest),
-        },
-        "average_run_seconds": round(sum(durations) / len(durations), 1) if durations else None,
-    }
+    by_model = [{"model": model, **totals.as_dict()} for model, totals in per_model.items()]
+    by_model.sort(key=lambda item: (item["model"] is None, -item["runs"], item["model"] or ""))
+    return {"days": days, **overall.as_dict(), "by_model": by_model}

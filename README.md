@@ -103,7 +103,9 @@ Os logs do app também ficam em `logs/astro.log` (UTC; 5 MB por arquivo, até 5 
 O quadro *Quality · last 30 days* (ou `GET /dashboard/quality?days=30`) mostra, sobre as rodadas
 de orquestração do período: quantas passaram no pytest de primeira, quantas passaram no fim
 (com a correção automática), quantas rodadas terminaram `completed` e o tempo médio de uma
-rodada. Bom para comparar modelos (`OLLAMA_MODEL`) ou mudanças nas instruções dos agentes.
+rodada. Bom para comparar modelos (`OLLAMA_MODEL`) ou mudanças nas instruções dos agentes:
+a tabela abaixo dos números (e `by_model` na API) separa as métricas por modelo. Cada execução
+guarda `provider` e `model`; rodadas anteriores a essa gravação aparecem como "unknown".
 
 ## Backup do banco
 

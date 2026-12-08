@@ -600,4 +600,25 @@ mostra os quatro números no quadro "Quality · last 30 days". O rótulo do segu
 "Passed in the end (with correction)", porque o número é o total final e não só o que a
 correção salvou.
 
+### S6-24: qualidade por modelo
+As métricas do S6-23 misturam rodadas do `qwen2.5-coder:3b` com as do `7b`: a execução não guarda
+qual provedor/modelo respondeu, então não dá para comparar modelos, que era o objetivo.
+
+Critérios de aceite:
+- `agent_executions` ganha `provider` e `model` (migração automática), gravados ao criar a
+  execução; aparecem em `/executions` e `/tasks/{id}/executions`.
+- `GET /dashboard/quality` ganha `by_model`: para cada modelo, as mesmas métricas do S6-23
+  (rodadas, sucesso, pytest de primeira/no fim, tempo médio). O modelo de uma rodada é o do
+  `software_engineer` (ou do primeiro agente com modelo). Rodadas antigas, sem modelo gravado,
+  ficam em `"model": null` ("unknown" no painel); não são adivinhadas.
+- O quadro Quality ganha uma tabela por modelo, e o detalhe da tarefa mostra o modelo em cada
+  execução.
+
+Resultado do teste real (08/12/2026): ao reiniciar, a migração criou `provider` e `model`. A
+tarefa 49 rodou com o Ollama; as execuções #112 (engineer, pytest `passed`) e #113 (QA) gravaram
+`ollama` / `qwen2.5-coder:7b`. `by_model` trouxe `qwen2.5-coder:7b`: 1 rodada, 100% de primeira,
+3m 04s. As 42 rodadas antigas ficaram em `null` (76% de primeira, 3m 57s). O painel mostra as
+duas linhas ("unknown (before S6-24)" na antiga), e o detalhe da #49 mostra o modelo em cada
+execução.
+
 ## Próximas (ideias)
