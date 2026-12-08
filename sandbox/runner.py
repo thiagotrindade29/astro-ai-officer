@@ -100,10 +100,27 @@ def handle_request(request_path, workspace_dir=WORKSPACE_DIR, results_dir=RESULT
     return result
 
 
+HEARTBEAT_SECONDS = 5
+
+
+def write_heartbeat(results_dir=RESULTS_DIR, now=time.time):
+    """Tell Astro the runner is alive (results_dir/heartbeat.json). Never raises."""
+    try:
+        partial = results_dir / "heartbeat.json.partial"
+        partial.write_text(json.dumps({"at": now()}), encoding="utf-8")
+        os.replace(partial, results_dir / "heartbeat.json")
+    except OSError as error:
+        print(f"sandbox_heartbeat_error error={error}", flush=True)
+
+
 def main():
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     print(f"sandbox runner ready results={RESULTS_DIR}", flush=True)
+    last_heartbeat = 0.0
     while True:
+        if time.monotonic() - last_heartbeat >= HEARTBEAT_SECONDS:
+            write_heartbeat()
+            last_heartbeat = time.monotonic()
         for request_path in sorted(RESULTS_DIR.glob("task_*.request")):
             try:
                 handle_request(request_path)

@@ -53,6 +53,7 @@ export const tasksApi = {
 
 export const healthApi = {
   ai: () => getJson("/health/ai"),
+  sandbox: () => getJson("/health/sandbox"),
 };
 
 export const dashboardApi = {

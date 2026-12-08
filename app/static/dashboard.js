@@ -454,6 +454,21 @@ async function loadAiHealth() {
   }
 }
 
+const SANDBOX_LABELS = { ready: "Sandbox · pytest", offline: "Sandbox offline", disabled: "Sandbox disabled" };
+
+async function loadSandboxHealth() {
+  let health = { status: "offline", message: "Sandbox status is unavailable." };
+  try {
+    health = await healthApi.sandbox();
+  } catch {
+    // keep the offline default
+  }
+  $("#sandbox-label").textContent = SANDBOX_LABELS[health.status] || "Sandbox unknown";
+  $("#sandbox-state").title = health.message || "";
+  $("#sandbox-dot").classList.toggle("connected", health.status === "ready");
+  $("#sandbox-dot").classList.toggle("problem", health.status === "offline");
+}
+
 async function loadDashboard({ keepPage = true, quiet = false } = {}) {
   if (isRefreshing) return;
   isRefreshing = true;
@@ -468,6 +483,7 @@ async function loadDashboard({ keepPage = true, quiet = false } = {}) {
     renderActivity(snapshot.activity);
     await loadTasks();
     loadAiHealth();
+    loadSandboxHealth();
     $("#agents-error").classList.add("hidden");
     $("#activity-error").classList.add("hidden");
     $("#dashboard-error").classList.add("hidden");

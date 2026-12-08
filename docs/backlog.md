@@ -402,4 +402,25 @@ porta fechada deu `offline`. Um segundo uvicorn com `OLLAMA_MODEL=modelo-inexist
 respondeu 503 `ai_provider_unavailable` ao orquestrar, e foi encerrado depois. Com a resposta
 `offline` simulada no navegador, o painel mostrou "Ollama offline" com ponto vermelho.
 
+### S6-15: saber se o sandbox do pytest está no ar
+Se o container `astro-sandbox` parar, cada orquestração espera 60 s pelo resultado do pytest,
+segue sem teste (`sandbox não respondeu`) e o painel não mostra nada de errado.
+
+Critérios de aceite:
+- O runner do sandbox grava `heartbeat.json` (`{"at": <epoch>}`) na pasta de resultados ao
+  subir e a cada 5 s, com escrita atômica. Ele continua sem rede e sem segredos.
+- `GET /health/sandbox` devolve `{"status", "message", "age_seconds"}`. `status` é `ready`
+  (heartbeat de até 20 s), `offline` (sem heartbeat ou mais velho que isso) ou `disabled`
+  (`ASTRO_SANDBOX_TESTS` desligado).
+- O painel mostra "Sandbox · pytest" com ponto verde, "Sandbox offline" com ponto vermelho, ou
+  "Sandbox disabled" com ponto neutro, abaixo da linha do Ollama.
+- Não bloqueia a orquestração: o pytest continua sendo melhor esforço.
+
+Resultado do teste real (07/12/2026): depois de `docker compose up -d --build astro-sandbox`,
+`heartbeat.json` apareceu (a pasta já é ignorada pelo git) e `/health/sandbox` deu `ready`
+(4,4 s). Com `docker compose stop astro-sandbox`, 25 s depois deu `offline` ("silent for 27s"),
+e o painel mostrou "Sandbox offline" com ponto vermelho. Com `docker compose start`, voltou
+`ready` e o painel ficou verde sozinho. Um pedido manual de pytest para o código da #41 deu
+`2 passed`: a imagem nova continua rodando os testes.
+
 ## Próximas (ideias)

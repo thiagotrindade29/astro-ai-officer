@@ -33,6 +33,27 @@ def _wait_seconds():
         return _DEFAULT_WAIT_SECONDS
 
 
+HEARTBEAT_MAX_AGE_SECONDS = 20
+
+
+def sandbox_health(now=time.time):
+    """{"status": ready/offline/disabled, "message", "age_seconds"} from the runner heartbeat."""
+    if not sandbox_enabled():
+        return {"status": "disabled", "age_seconds": None,
+                "message": "Sandbox tests are off (ASTRO_SANDBOX_TESTS)."}
+    try:
+        data = json.loads((_results_dir() / "heartbeat.json").read_text(encoding="utf-8"))
+        age = max(0.0, now() - float(data["at"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"status": "offline", "age_seconds": None,
+                "message": "Sandbox runner has not reported (is astro-sandbox running?)."}
+    if age > HEARTBEAT_MAX_AGE_SECONDS:
+        return {"status": "offline", "age_seconds": round(age, 1),
+                "message": f"Sandbox runner silent for {int(age)}s (is astro-sandbox running?)."}
+    return {"status": "ready", "age_seconds": round(age, 1),
+            "message": "Sandbox runner is up; pytest results will be collected."}
+
+
 def request_tests(task_id, code_path):
     """Write task_<id>.request for a saved .py file. Returns False when not applicable."""
     if code_path is None or Path(code_path).suffix != ".py":

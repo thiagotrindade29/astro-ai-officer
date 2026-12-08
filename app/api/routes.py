@@ -25,6 +25,7 @@ from app.core.orchestrator import (
 )
 from app.agents.errors import ExecutionFailure
 from app.providers.health import check_ai_provider
+from app.core.sandbox_tests import sandbox_health
 from app.core.dashboard import (
     get_dashboard_activity,
     get_dashboard_agents,
@@ -106,6 +107,11 @@ def health_check():
         "status": "online",
         "office": "Astro AI Office",
     }
+
+
+@router.get("/health/sandbox")
+def sandbox_health_check():
+    return sandbox_health()
 
 
 @router.get("/health/ai")

@@ -36,6 +36,9 @@ Antes de orquestrar, confira o Ollama: o painel mostra "Ollama · <modelo>" com 
 quando está pronto, ou "Ollama offline" / "Model not installed" com ponto vermelho
 (`GET /health/ai`). Sem o Ollama pronto, *Orchestrate* e *Retry* respondem 503
 `ai_provider_unavailable` e a tarefa não é tocada.
+Logo abaixo, "Sandbox · pytest" (verde) ou "Sandbox offline" (vermelho; `GET /health/sandbox`)
+diz se o `astro-sandbox` está no ar. Sem ele a orquestração continua, mas sem pytest
+(cada execução espera até 60 s pelo resultado). Para subir: `docker compose up -d astro-sandbox`.
 
 1. **Criar**: pelo painel (seção *Tasks*) ou `POST /tasks`.
 2. **Orquestrar**: botão *Orchestrate* (roda em segundo plano; o painel avisa quando termina)

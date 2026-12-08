@@ -124,3 +124,49 @@ def test_end_to_end_request_runner_and_log(monkeypatch, tmp_path):
         "sandbox_tests task_id=%s file=%s status=%s summary=%s",
         7, "engenheiro.py", "passed", result["summary"],
     )
+
+
+def test_runner_writes_heartbeat_atomically(dirs):
+    _, results = dirs
+    runner.write_heartbeat(results, now=lambda: 1000.5)
+    assert json.loads((results / "heartbeat.json").read_text(encoding="utf-8")) == {"at": 1000.5}
+    assert not (results / "heartbeat.json.partial").exists()
+
+
+def test_runner_heartbeat_never_raises(tmp_path):
+    runner.write_heartbeat(tmp_path / "missing_dir", now=lambda: 1.0)
+
+
+def test_sandbox_health_states(monkeypatch, tmp_path):
+    monkeypatch.setenv("ASTRO_SANDBOX_RESULTS_DIR", str(tmp_path))
+    monkeypatch.delenv("ASTRO_SANDBOX_TESTS", raising=False)
+    assert sandbox_tests.sandbox_health()["status"] == "disabled"
+
+    monkeypatch.setenv("ASTRO_SANDBOX_TESTS", "true")
+    missing = sandbox_tests.sandbox_health()
+    assert (missing["status"], missing["age_seconds"]) == ("offline", None)
+
+    runner.write_heartbeat(tmp_path, now=lambda: 1000.0)
+    ready = sandbox_tests.sandbox_health(now=lambda: 1012.0)
+    assert (ready["status"], ready["age_seconds"]) == ("ready", 12.0)
+    stale = sandbox_tests.sandbox_health(now=lambda: 1021.0)
+    assert (stale["status"], stale["age_seconds"]) == ("offline", 21.0)
+    assert "astro-sandbox" in stale["message"]
+
+    (tmp_path / "heartbeat.json").write_text("not json", encoding="utf-8")
+    assert sandbox_tests.sandbox_health()["status"] == "offline"
+
+
+def test_health_sandbox_route(monkeypatch, tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.api import routes
+
+    monkeypatch.setenv("ASTRO_SANDBOX_RESULTS_DIR", str(tmp_path))
+    monkeypatch.setenv("ASTRO_SANDBOX_TESTS", "true")
+    runner.write_heartbeat(tmp_path)
+    app = FastAPI()
+    app.include_router(routes.router)
+    response = TestClient(app).get("/health/sandbox")
+    assert response.status_code == 200
+    assert response.json()["status"] == "ready"
