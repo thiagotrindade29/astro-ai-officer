@@ -13,6 +13,7 @@ from app.core.orchestrator import (
     TaskStatusPersistenceError,
     cancel_task_in_office,
     edit_task_in_office,
+    duplicate_task_in_office,
     retry_task_in_office,
     create_task_in_office,
     get_office_plan,
@@ -52,6 +53,7 @@ from app.models.schemas import (
     AgentRunRequest,
     TaskCancelRequest,
     TaskEditRequest,
+    TaskDuplicateRequest,
     TaskReviewRequest,
     TaskStatusUpdateRequest,
 )
@@ -269,6 +271,19 @@ def edit_task_endpoint(task_id: int, request: TaskEditRequest):
             },
         )
     return _with_queue_position(task, queue_positions())
+
+
+@router.post("/tasks/{task_id}/duplicate")
+def duplicate_task_endpoint(task_id: int, request: TaskDuplicateRequest | None = None):
+    """New pending copy of a task (any status), e.g. to run it with another model."""
+    extra = {}
+    if request is not None and request.changes_model:
+        _validate_task_model(request.model)
+        extra["model"] = request.model
+    try:
+        return duplicate_task_in_office(task_id, **extra)
+    except TaskNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error))
 
 
 @router.get("/tasks/{task_id}/report")

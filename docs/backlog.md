@@ -649,4 +649,27 @@ Achado de passagem: o README tinha `logs<BEL>stro.log` (escape `\a` do S6-19); c
 Corrigida também uma corrida no `_wait_for_ai`: um aviso de cancelamento antigo podia encurtar a
 espera seguinte.
 
+### S6-26: duplicar tarefa (rodar de novo com outro modelo)
+Para comparar modelos de forma justa (S6-24/S6-25) é preciso rodar a mesma tarefa com o 3b e o
+7b. Hoje isso exige copiar título e descrição à mão; e uma tarefa `completed` não volta a rodar.
+
+Critérios de aceite:
+- `POST /tasks/{id}/duplicate` cria uma tarefa nova `pending` com o mesmo título e descrição, em
+  qualquer status da original. O corpo é opcional: `{"model": "..."}` escolhe o modelo da cópia
+  (`""` ou `null` = padrão); sem `model`, a cópia herda o modelo da original. Mesma validação do
+  S6-25 (422 `model_not_installed` / `task_model_unsupported`); 404 se a original não existe.
+- A cópia guarda de onde veio (`duplicated_from`, migração automática) e o log registra
+  `task_duplicated task_id=<original> new_task_id=<cópia> model=<modelo>`.
+- O detalhe da tarefa ganha *Duplicate*: escolhe o modelo (com o Ollama) e cria a cópia; o painel
+  avisa o número da nova tarefa, e o detalhe da cópia mostra "Copy of #N".
+- A cópia não é orquestrada sozinha: o usuário usa *Orchestrate*, como numa tarefa nova.
+
+Resultado do teste real (08/12/2026): a migração criou `duplicated_from`. No painel, o detalhe da
+tarefa 50 (`completed`, rodada com o 3b) abriu o *Duplicate* já com `qwen2.5-coder:3b`; com o 7b
+escolhido, *Create copy* criou a 52 (`pending`, 7b, "Copy of #50") e abriu o detalhe dela; o log
+gravou `task_duplicated task_id=50 new_task_id=52 model=qwen2.5-coder:7b`. Orquestrada, a 52
+passou no pytest de primeira (#117) e o QA (#118) fechou `completed`, as duas com o 7b. Mesma
+tarefa: 3b precisou da correção (3m 12s), 7b passou de primeira (3m 02s). Quality: 7b com 2
+rodadas, 100% de primeira; 3b com 1, 0% de primeira e 100% no fim.
+
 ## Próximas (ideias)

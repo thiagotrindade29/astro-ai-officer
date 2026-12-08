@@ -85,6 +85,10 @@ diz se o `astro-sandbox` está no ar. Sem ele a orquestração continua, mas sem
     `POST /tasks` ou no `PATCH /tasks/{id}` (`""` volta ao padrão). Modelo não instalado dá 422
     `model_not_installed`; todas as execuções da tarefa usam e gravam esse modelo. Bom para
     comparar o 3b com o 7b sem mexer no `.env` (veja Qualidade).
+15. **Duplicar**: *Duplicate* no detalhe (qualquer status) ou `POST /tasks/{id}/duplicate` cria
+    uma tarefa nova `pending` com o mesmo texto. `{"model": "..."}` escolhe o modelo da cópia;
+    sem ele, a cópia herda o da original. A cópia mostra "Copy of #N" (`duplicated_from`). Para
+    comparar modelos: rode a tarefa com um, duplique com o outro e veja a tabela Quality.
 13. **Relatório**: *Download report* no detalhe ou `GET /tasks/{id}/report` baixa `task_<id>.md`
     com descrição, plano, código final, pytest, parecer do QA e a tabela de execuções.
 

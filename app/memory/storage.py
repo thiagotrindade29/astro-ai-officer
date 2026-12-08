@@ -104,6 +104,8 @@ def initialize_database():
                        "human_reviewed_at", "queued_at", "model"):
             if column not in task_columns:
                 connection.execute(f"ALTER TABLE tasks ADD COLUMN {column} TEXT")
+        if "duplicated_from" not in task_columns:
+            connection.execute("ALTER TABLE tasks ADD COLUMN duplicated_from INTEGER")
 
         execution_columns = {
             row[1] for row in connection.execute("PRAGMA table_info(agent_executions)")
@@ -163,7 +165,7 @@ def initialize_database():
 # TASKS
 # --------------------------------------------------
 
-def create_task(title, description, created_at, model=None):
+def create_task(title, description, created_at, model=None, duplicated_from=None):
     with get_connection() as connection:
         cursor = connection.execute("""
             INSERT INTO tasks (
@@ -172,10 +174,11 @@ def create_task(title, description, created_at, model=None):
                 status,
                 created_at,
                 updated_at,
-                model
+                model,
+                duplicated_from
             )
-            VALUES (?, ?, 'pending', ?, ?, ?)
-        """, (title, description, created_at, created_at, model))
+            VALUES (?, ?, 'pending', ?, ?, ?, ?)
+        """, (title, description, created_at, created_at, model, duplicated_from))
 
         connection.commit()
 

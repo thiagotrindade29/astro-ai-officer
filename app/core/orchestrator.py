@@ -952,6 +952,27 @@ def create_task_in_office(title, description, model=None):
     }
 
 
+_KEEP = object()  # "leave the model as it is"
+
+
+def duplicate_task_in_office(task_id, model=_KEEP):
+    """New pending task with the same text (S6-26). model=_KEEP inherits the original's."""
+    original = get_task(task_id)
+    if original is None:
+        raise TaskNotFoundError("Task not found")
+    if model is _KEEP:
+        model = original.get("model")
+    now = datetime.now(timezone.utc).isoformat()
+    new_id = create_task(title=original["title"], description=original["description"],
+                         created_at=now, model=model, duplicated_from=task_id)
+    try:
+        logger.warning("task_duplicated task_id=%s new_task_id=%s model=%s",
+                       task_id, new_id, model or "default")
+    except Exception:
+        pass
+    return get_task(new_id)
+
+
 class TaskNotFlaggedError(Exception):
     def __init__(self, status):
         self.status = status
@@ -1031,9 +1052,6 @@ class TaskNotEditableError(Exception):
     def __init__(self, status):
         self.status = status
         super().__init__(f"Task cannot be edited from status '{status}'")
-
-
-_KEEP = object()
 
 
 def edit_task_in_office(task_id, title=None, description=None, model=_KEEP):

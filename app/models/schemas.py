@@ -60,6 +60,21 @@ class TaskEditRequest(BaseModel):
         return self
 
 
+class TaskDuplicateRequest(BaseModel):
+    # Left out: the copy keeps the original's model. "" or null: the default model.
+    model: str | None = Field(default=None, max_length=100)
+
+    @property
+    def changes_model(self):
+        return "model" in self.model_fields_set
+
+    @model_validator(mode="after")
+    def clean(self):
+        if self.changes_model:
+            self.model = _clean_model(self.model)
+        return self
+
+
 class TaskReviewRequest(BaseModel):
     action: Literal["approve", "reopen"]
     note: str | None = Field(default=None, max_length=500)

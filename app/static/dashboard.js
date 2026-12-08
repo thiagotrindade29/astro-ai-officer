@@ -378,6 +378,34 @@ function showEditForm(taskId) {
   $("#task-edit-form textarea").focus();
 }
 
+// S6-26: copy of the task (same text), e.g. to run it with another model.
+function showDuplicateForm(taskId) {
+  if (!detailTask || detailTask.id !== taskId || $("#task-duplicate-form")) return;
+  const actions = $("#task-detail-body .detail-actions");
+  if (!actions) return;
+  const model = aiHealth?.provider === "ollama"
+    ? `<span class="task-model-field"><label>Model of the copy<select name="model">${modelOptions(detailTask.model)}</select></label></span>`
+    : "";
+  actions.insertAdjacentHTML("afterend", `<form class="task-form task-edit-form" id="task-duplicate-form" data-task="${escapeHtml(taskId)}">${model}<div class="task-actions"><button class="task-action" type="submit">Create copy</button><button class="task-action cancel" type="button" data-action="edit-cancel" data-task="${escapeHtml(taskId)}">Cancel</button></div></form>`);
+  $("#task-duplicate-form button[type=submit]").focus();
+}
+
+async function duplicateTask(form) {
+  const taskId = Number(form.dataset.task);
+  const model = form.elements.model;
+  form.querySelectorAll("button").forEach((button) => { button.disabled = true; });
+  try {
+    const copy = await tasksApi.duplicate(taskId, model ? model.value : undefined);
+    showToast(`Task #${copy.id} created (copy of #${taskId}). Use Orchestrate to run it.`);
+    lastTasksSignature = "";
+    loadDashboard({ quiet: true });
+    openTaskDetail(copy.id);
+  } catch (error) {
+    showToast(`Duplicate failed: ${error.message}`);
+    form.querySelectorAll("button").forEach((button) => { button.disabled = false; });
+  }
+}
+
 async function downloadReport(taskId) {
   // fetch (not a plain link) so the API token goes in the header, never in the URL.
   try {
@@ -479,13 +507,14 @@ async function openTaskDetail(taskId) {
     if (["pending", "failed"].includes(task.status)) {
       buttons.push(`<button class="task-action edit" type="button" data-action="edit" data-task="${id}">Edit</button>`);
     }
+    buttons.push(`<button class="task-action duplicate" type="button" data-action="duplicate" data-task="${id}">Duplicate</button>`);
     buttons.push(`<button class="task-action report" type="button" data-action="report" data-task="${id}">Download report</button>`);
     const actions = `<div class="task-actions detail-actions">${buttons.join("")}</div>`;
     detailTask = task;
     const planHtml = plan
       ? `<p class="detail-meta">Plan #${escapeHtml(plan.plan_id)} · ${escapeHtml(plan.status)} · ${(plan.execution_order || []).map(escapeHtml).join(" → ")}</p>`
       : '<p class="detail-meta">No plan yet.</p>';
-    $("#task-detail-body").innerHTML = `<p class="detail-description">${escapeHtml(task.description)}</p><p><span class="status-pill table-status ${statusClass(task.status)}"><i></i>${escapeHtml(String(task.status).replace("_", " "))}</span>${modelBadge(task)}</p>${flag}${review}${actions}<h3>Plan</h3>${planHtml}<h3>Executions</h3>${renderExecutions(executions)}`;
+    $("#task-detail-body").innerHTML = `<p class="detail-description">${escapeHtml(task.description)}</p><p><span class="status-pill table-status ${statusClass(task.status)}"><i></i>${escapeHtml(String(task.status).replace("_", " "))}</span>${modelBadge(task)}</p>${task.duplicated_from ? `<p class="detail-meta">Copy of #${escapeHtml(task.duplicated_from)}</p>` : ""}${flag}${review}${actions}<h3>Plan</h3>${planHtml}<h3>Executions</h3>${renderExecutions(executions)}`;
   } catch (error) {
     $("#task-detail-body").innerHTML = `<div class="inline-error">Task details are unavailable: ${escapeHtml(error.message)}</div>`;
   }
@@ -665,6 +694,10 @@ function handleTaskAction(event) {
     downloadReport(taskId);
     return;
   }
+  if (button.dataset.action === "duplicate") {
+    showDuplicateForm(taskId);
+    return;
+  }
   button.disabled = true;
   if (button.dataset.action === "orchestrate") orchestrateTask(taskId);
   else if (button.dataset.action === "retry") {
@@ -677,6 +710,11 @@ function handleTaskAction(event) {
 $("#tasks-body").addEventListener("click", handleTaskAction);
 $("#task-detail-body").addEventListener("click", handleTaskAction);
 $("#task-detail-body").addEventListener("submit", (event) => {
+  if (event.target.id === "task-duplicate-form") {
+    event.preventDefault();
+    duplicateTask(event.target);
+    return;
+  }
   if (event.target.id !== "task-edit-form") return;
   event.preventDefault();
   saveTaskEdit(event.target);
