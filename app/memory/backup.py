@@ -11,6 +11,7 @@ from app.memory import storage
 logger = logging.getLogger(__name__)
 
 BACKUP_EVERY = timedelta(hours=24)
+STALE_AFTER = timedelta(hours=36)  # the hourly check should never let it get this old
 CHECK_EVERY_SECONDS = 3600
 _PREFIX = "office-"
 
@@ -42,11 +43,19 @@ def _taken_at(path):
         return None
 
 
-def backup_database(now=None):
+_lock = threading.Lock()
+
+
+def backup_database(now=None, reason="scheduled"):
     """Copy the database now and keep the newest ASTRO_DB_BACKUPS (default 7).
 
     Returns the new file, or None when disabled or when the copy failed (never raises).
     """
+    with _lock:
+        return _backup_database(now, reason)
+
+
+def _backup_database(now, reason):
     keep = _keep()
     if keep == 0 or not storage.DB_PATH.exists():
         return None
@@ -77,9 +86,37 @@ def backup_database(now=None):
             removed += 1
         except OSError:
             pass
-    logger.warning("db_backup path=%s size=%s kept=%s removed=%s",
-                   target.name, target.stat().st_size, len(list_backups()), removed)
+    logger.warning("db_backup path=%s size=%s kept=%s removed=%s reason=%s",
+                   target.name, target.stat().st_size, len(list_backups()), removed, reason)
     return target
+
+
+def describe(path, now=None):
+    now = now or datetime.now(timezone.utc)
+    taken = _taken_at(path)
+    try:
+        size = path.stat().st_size
+    except OSError:
+        size = None
+    return {"file": path.name, "taken_at": taken.isoformat() if taken else None, "size": size,
+            "age_seconds": round((now - taken).total_seconds()) if taken else None}
+
+
+def backup_status(now=None):
+    """S6-30: ok / stale / none / disabled, with the newest copy."""
+    now = now or datetime.now(timezone.utc)
+    keep = _keep()
+    backups = [path for path in list_backups() if _taken_at(path)]
+    last = describe(backups[-1], now) if backups else None
+    if keep == 0:
+        status = "disabled"
+    elif last is None:
+        status = "none"
+    elif last["age_seconds"] > STALE_AFTER.total_seconds():
+        status = "stale"
+    else:
+        status = "ok"
+    return {"status": status, "keep": keep, "count": len(backups), "last": last}
 
 
 def backup_if_due(now=None):

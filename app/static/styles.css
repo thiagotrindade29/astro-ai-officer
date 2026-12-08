@@ -203,6 +203,22 @@ button {
   color:#8c96a7;
   font-size:10px
 }
+.backup-state {
+  width:100%;
+  background:none;
+  border:0;
+  font:inherit;
+  font-size:10px;
+  text-align:left;
+  cursor:pointer
+}
+.backup-state:hover {
+  color:var(--text)
+}
+.backup-state:focus-visible {
+  outline:2px solid var(--purple);
+  outline-offset:-2px
+}
 .connection-dot,.live-badge span {
   width:7px;
   height:7px;

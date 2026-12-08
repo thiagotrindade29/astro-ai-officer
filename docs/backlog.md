@@ -737,4 +737,27 @@ execução #115 (`passed`), não a #114 que falhou. A tarefa 1 (resposta sem blo
 "Code of task #53 copied." e *Download* (clique interceptado na página, nada salvo) gerou
 `task_53.py` por blob com os mesmos 409 caracteres da API.
 
+### S6-30: estado do backup e backup agora
+O backup diário (S6-20) roda sem aparecer: só o log diz se funcionou. Se ele parar (disco cheio,
+pasta sem permissão), ninguém percebe; e antes de algo arriscado não há como pedir uma cópia.
+
+Critérios de aceite:
+- `GET /health/backup` devolve `status` (`ok`, `stale` quando a cópia mais nova tem mais de 36 h,
+  `none` sem cópias, `disabled` com `ASTRO_DB_BACKUPS=0`), `keep`, `count` e a última cópia
+  (`file`, `taken_at`, `size`, `age_seconds`).
+- `POST /backups` faz uma cópia agora (mesma rotação do S6-20): 201 com a cópia; 409
+  `backups_disabled` quando desligado; 503 `backup_failed` se a cópia falhar. Log
+  `db_backup ... reason=manual`.
+- A barra lateral mostra o backup ("Backup · 3h ago", verde; vermelho se `stale`/`none`); clicar
+  pergunta se quer fazer uma cópia agora e avisa o resultado.
+
+Resultado do teste real (08/12/2026): `GET /health/backup` deu `ok` com a cópia das 14:33 (UTC),
+360 KB, 1 de 7. A barra lateral mostrou "Backup · 5h ago" em verde. O clique perguntou "Back up the
+office database now?" (respondido sim na página) e avisou "Backup saved:
+office-20261208-193020.db."; o rótulo virou "Backup · 1m ago", 2 de 7. O log gravou
+`db_backup ... reason=manual`, e a cópia passou no `PRAGMA integrity_check` com as 53 tarefas. Os
+estados vermelhos foram conferidos simulando a resposta no navegador: "Backup old · 3 days ago" e
+"No backup yet". Achado no teste: o rótulo saía maior que os outros (`font:inherit` do botão);
+corrigido.
+
 ## Próximas (ideias)

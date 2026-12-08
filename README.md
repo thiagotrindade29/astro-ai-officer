@@ -136,6 +136,10 @@ Copy-Item data\backups\office-20261208-143349.db data\office.db
 docker compose start astro-office
 ```
 
+A barra lateral do painel mostra o último backup ("Backup · 3h ago"; vermelho se tiver mais de
+36 h ou se não houver nenhum). Clique nele para fazer uma cópia agora, por exemplo antes de algo
+arriscado. Pela API: `GET /health/backup` e `POST /backups`.
+
 ## Variáveis de ambiente
 
 Veja `.env.example`. Principais:

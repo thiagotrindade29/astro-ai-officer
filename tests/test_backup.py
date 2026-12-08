@@ -32,8 +32,9 @@ def test_backup_is_a_readable_copy_and_is_logged(database):
     assert path == database / "backups" / "office-20261208-120000.db"
     assert _titles(path) == ["Funcao soma"]
     assert not list((database / "backups").glob("*.partial"))
-    assert warning.call_args.args[0] == "db_backup path=%s size=%s kept=%s removed=%s"
+    assert warning.call_args.args[0] == "db_backup path=%s size=%s kept=%s removed=%s reason=%s"
     assert warning.call_args.args[1] == "office-20261208-120000.db"
+    assert warning.call_args.args[-1] == "scheduled"
 
 
 def test_keeps_only_the_newest(database, monkeypatch):
@@ -80,3 +81,57 @@ def test_thread_backs_up_at_start_and_stops(database):
     stop.set()
     backup.start_backup_thread(stop).join(5)
     assert len(backup.list_backups()) == 1
+
+
+# --- S6-30: backup status and manual backup ------------------------------
+
+def test_status_ok_stale_none_and_disabled(database, monkeypatch):
+    assert backup.backup_status(NOW)["status"] == "none"
+    backup.backup_database(NOW)
+    status = backup.backup_status(NOW + timedelta(hours=3))
+    assert (status["status"], status["count"], status["keep"]) == ("ok", 1, 7)
+    assert status["last"]["file"] == "office-20261208-120000.db"
+    assert status["last"]["taken_at"] == NOW.isoformat()
+    assert status["last"]["age_seconds"] == 3 * 3600
+    assert status["last"]["size"] > 0
+    assert backup.backup_status(NOW + timedelta(hours=37))["status"] == "stale"
+    monkeypatch.setenv("ASTRO_DB_BACKUPS", "0")
+    assert backup.backup_status(NOW)["status"] == "disabled"
+
+
+def _client():
+    import importlib
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    app.include_router(importlib.import_module("app.api.routes").router)
+    return TestClient(app)
+
+
+def test_backup_routes(database, monkeypatch):
+    client = _client()
+    assert client.get("/health/backup").json()["status"] == "none"
+    with patch.object(backup.logger, "warning") as warning:
+        response = client.post("/backups")
+    assert response.status_code == 201
+    created = response.json()
+    assert created["file"].startswith("office-") and created["size"] > 0
+    assert warning.call_args.args[-1] == "manual"
+    assert (database / "backups" / created["file"]).exists()
+    health = client.get("/health/backup").json()
+    assert (health["status"], health["count"]) == ("ok", 1)
+
+
+def test_backup_route_errors(database, monkeypatch):
+    client = _client()
+    monkeypatch.setenv("ASTRO_DB_BACKUPS", "0")
+    disabled = client.post("/backups")
+    assert disabled.status_code == 409
+    assert disabled.json()["detail"]["code"] == "backups_disabled"
+    monkeypatch.setenv("ASTRO_DB_BACKUPS", "7")
+    with patch.object(backup.sqlite3, "connect", side_effect=sqlite3.OperationalError("disk")):
+        failed = client.post("/backups")
+    assert failed.status_code == 503
+    assert failed.json()["detail"]["code"] == "backup_failed"

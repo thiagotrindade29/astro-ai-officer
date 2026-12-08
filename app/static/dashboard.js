@@ -639,6 +639,50 @@ async function loadAiHealth() {
 
 const SANDBOX_LABELS = { ready: "Sandbox · pytest", offline: "Sandbox offline", disabled: "Sandbox disabled" };
 
+function ageLabel(seconds) {
+  if (seconds == null) return "";
+  if (seconds < 3600) return `${Math.max(1, Math.round(seconds / 60))}m ago`;
+  if (seconds < 172800) return `${Math.round(seconds / 3600)}h ago`;
+  return `${Math.round(seconds / 86400)} days ago`;
+}
+
+// S6-30: is the daily database backup up to date?
+async function loadBackupHealth() {
+  let health = null;
+  try {
+    health = await healthApi.backup();
+  } catch {
+    // shown as unknown below
+  }
+  const status = health?.status;
+  const labels = {
+    ok: () => `Backup · ${ageLabel(health.last.age_seconds)}`,
+    stale: () => `Backup old · ${ageLabel(health.last.age_seconds)}`,
+    none: () => "No backup yet",
+    disabled: () => "Backup disabled",
+  };
+  $("#backup-label").textContent = (labels[status] || (() => "Backup unknown"))();
+  $("#backup-state").title = health?.last
+    ? `${health.last.file} · ${health.count} of ${health.keep} kept. Click to back up now.`
+    : "Click to back up now.";
+  $("#backup-dot").classList.toggle("connected", status === "ok");
+  $("#backup-dot").classList.toggle("problem", ["stale", "none"].includes(status) || !health);
+}
+
+async function backupNow() {
+  if (!window.confirm("Back up the office database now?")) return;
+  const button = $("#backup-state");
+  button.disabled = true;
+  try {
+    const copy = await healthApi.backupNow();
+    showToast(`Backup saved: ${copy.file}.`);
+  } catch (error) {
+    showToast(`Backup failed: ${error.message}`);
+  }
+  button.disabled = false;
+  loadBackupHealth();
+}
+
 async function loadSandboxHealth() {
   let health = { status: "offline", message: "Sandbox status is unavailable." };
   try {
@@ -692,6 +736,7 @@ async function loadDashboard({ keepPage = true, quiet = false } = {}) {
     await loadTasks();
     loadAiHealth();
     loadSandboxHealth();
+    loadBackupHealth();
     loadQuality();
     $("#agents-error").classList.add("hidden");
     $("#activity-error").classList.add("hidden");
@@ -802,6 +847,7 @@ $("#task-detail-body").addEventListener("submit", (event) => {
   saveTaskEdit(event.target);
 });
 $("#task-detail-close").addEventListener("click", () => $("#task-detail").close());
+$("#backup-state").addEventListener("click", backupNow);
 $("#task-filter").addEventListener("change", (event) => {
   taskFilter = event.target.value;
   taskPage = 0;

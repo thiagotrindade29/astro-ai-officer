@@ -30,6 +30,7 @@ from app.agents.errors import ExecutionFailure
 from app.providers.health import check_ai_provider
 from app.core.task_report import build_task_report, final_code
 from app.core.quality import compare_task_family, get_quality
+from app.memory.backup import backup_database, backup_status, describe
 from app.core.sandbox_tests import sandbox_health
 from app.core.dashboard import (
     get_dashboard_activity,
@@ -123,6 +124,24 @@ def health_check():
 @router.get("/health/sandbox")
 def sandbox_health_check():
     return sandbox_health()
+
+
+@router.get("/health/backup")
+def backup_health_check():
+    return backup_status()
+
+
+@router.post("/backups", status_code=201)
+def create_backup_endpoint():
+    """Copy the database now (same rotation as the daily backup)."""
+    if backup_status()["status"] == "disabled":
+        raise HTTPException(status_code=409, detail={
+            "code": "backups_disabled", "message": "ASTRO_DB_BACKUPS=0 turns backups off."})
+    path = backup_database(reason="manual")
+    if path is None:
+        raise HTTPException(status_code=503, detail={
+            "code": "backup_failed", "message": "The copy failed; see db_backup_failed in the log."})
+    return describe(path)
 
 
 @router.get("/health/ai")
