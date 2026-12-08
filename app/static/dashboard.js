@@ -163,7 +163,7 @@ function renderActivity(data) {
 function taskActions(task) {
   const id = escapeHtml(task.id);
   if (task.queue_position && task.status === "pending") {
-    return `<span class="muted-value"><span class="spinner"></span> Queued · #${escapeHtml(task.queue_position)}</span>`;
+    return `<span class="muted-value"><span class="spinner"></span> Queued · #${escapeHtml(task.queue_position)}</span><button class="task-action cancel" type="button" data-action="cancel" data-task="${id}">Cancel</button>`;
   }
   if (task.status === "in_progress" && task.progress) {
     const { agent_id: agent, step, total_steps: total, started_at: started } = task.progress;
@@ -243,6 +243,7 @@ function announceFinished(tasks) {
   tasks.forEach((task) => {
     if (!orchestrating.has(task.id) || ["pending", "in_progress"].includes(task.status)) return;
     orchestrating.delete(task.id);
+    if (task.status === "cancelled") return;
     if (task.needs_human_reason) {
       showToast(`Task #${task.id} completed and needs human review: ${task.needs_human_reason}`);
     } else {
@@ -289,6 +290,7 @@ async function cancelTask(taskId) {
   }
   try {
     await tasksApi.cancel(taskId, note.trim().slice(0, 500));
+    orchestrating.delete(taskId);
     showToast(`Task #${taskId} cancelled.`);
   } catch (error) {
     showToast(`Cancel failed: ${error.message}`);

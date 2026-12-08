@@ -143,7 +143,7 @@ def create_task(request: TaskRequest):
 
 
 def _with_queue_position(task, positions, progress=None):
-    if task["id"] in positions:
+    if task["id"] in positions and task.get("status") == "pending":
         task = {**task, "queue_position": positions[task["id"]]}
     running = (progress or {}).get(task["id"])
     if running and task.get("status") == "in_progress":

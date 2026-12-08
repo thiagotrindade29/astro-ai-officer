@@ -341,4 +341,26 @@ painel, Details → Edit abriu os campos já preenchidos; a descrição nova foi
 (toast "Task #41 updated.", log `task_edited task_id=41 fields=description`). Orquestrada em
 seguida: o código usa `dobro_mais_um` (5 vezes), pytest `2 passed`, `completed`.
 
+### S6-12: cancelar tarefa que espera na fila
+Bug achado na revisão do S6-07/S6-06: cancelar uma tarefa que espera na fila em segundo plano
+mudava o status para `cancelled`, mas ela continuava na fila em memória. A API seguia mostrando
+`queue_position` nela, as de trás ficavam com a posição errada e, quando chegava a vez, o log
+dizia `orchestration_background ... result=failed`, como se tivesse falhado.
+
+Critérios de aceite:
+- Cancelar uma tarefa na fila tira ela da fila na hora; as de trás sobem de posição.
+- A espera em segundo plano daquela tarefa termina sem orquestrar, com o log
+  `orchestration_skipped task_id=... reason=left_queue` (e não `result=failed`).
+- `queue_position` só aparece em tarefas `pending`.
+- A fila continua andando: a próxima tarefa roda normalmente.
+- O painel mostra o botão "Cancel" ao lado de "Queued · #n" (antes só havia o texto).
+
+Resultado do teste real (07/12/2026, 7b): a #43 rodando, com a #44 em "Queued · #1" e a #42
+(de volta pelo Retry) em "Queued · #2". O Cancel da #44 no painel deixou a #42 em
+"Queued · #1" na hora. Logs: `task_cancelled task_id=44` e logo depois
+`orchestration_skipped task_id=44 reason=left_queue`. A #43 terminou e a #42 rodou em seguida;
+as duas `completed` e com pytest passando. A #44 não rodou e não gerou `orchestration_background`.
+Observação: o navegador manteve o `dashboard.js` antigo em cache depois do restart; o servidor
+não manda `Cache-Control` nos arquivos do painel.
+
 ## Próximas (ideias)

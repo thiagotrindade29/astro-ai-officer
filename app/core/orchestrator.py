@@ -721,11 +721,34 @@ def _join_queue(task_id):
     return position
 
 
+class LeftQueueError(TaskNotEligibleError):
+    """The task was taken out of the queue (e.g. cancelled) before its turn.
+
+    A synchronous caller gets the usual 409 task_not_eligible.
+    """
+
+    def __init__(self, task_id):
+        super().__init__("left_queue")
+        self.task_id = task_id
+
+
+def _leave_queue(task_id):
+    """Take a waiting task out of the queue. True if it was waiting."""
+    with _queue:
+        if task_id not in _waiting:
+            return False
+        _waiting.remove(task_id)
+        _queue.notify_all()
+    return True
+
+
 def _run_in_turn(task_id):
     """Wait for this task's turn, orchestrate it, then hand the turn over."""
     with _queue:
-        while _running[0] is not None or _waiting[0] != task_id:
+        while task_id in _waiting and (_running[0] is not None or _waiting[0] != task_id):
             _queue.wait()
+        if task_id not in _waiting:
+            raise LeftQueueError(task_id)
         _waiting.pop(0)
         _running[0] = task_id
     _forget_queued(task_id)
@@ -823,6 +846,12 @@ def run_queued_orchestration(task_id):
         result = response.get("status", "completed")
         decision = (response.get("decision") or {}).get("decision")
         code = (response.get("decision") or {}).get("code")
+    except LeftQueueError:
+        try:
+            logger.warning("orchestration_skipped task_id=%s reason=left_queue", task_id)
+        except Exception:
+            pass
+        return
     except Exception as error:
         code = getattr(error, "code", type(error).__name__)
         category = getattr(error, "category", None)
@@ -924,6 +953,7 @@ def cancel_task_in_office(task_id, note=None):
         if current is None:
             raise TaskNotFoundError("Task not found")
         raise TaskNotCancellableError(current["status"])
+    _leave_queue(task_id)
     try:
         logger.warning("task_cancelled task_id=%s previous_status=%s",
                        task_id, task["status"])

@@ -719,6 +719,106 @@ class EditTaskTests(unittest.TestCase):
             _leave_queue(task_id)
 
 
+class CancelQueuedTaskTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.original_db_path = storage.DB_PATH
+        storage.DB_PATH = Path(self.temp_dir.name) / "office.db"
+        storage.initialize_database()
+        routes = importlib.import_module("app.api.routes")
+        app = FastAPI()
+        app.include_router(routes.router)
+        self.client = TestClient(app)
+        now = datetime.now(timezone.utc).isoformat()
+        self.running, self.cancelled, self.last = (
+            storage.create_task("Implement the backend API", name, now)
+            for name in ("Rodando", "Cancelada", "Ultima"))
+
+    def tearDown(self):
+        for task_id in (self.running, self.cancelled, self.last):
+            _leave_queue(task_id)
+        storage.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def test_cancel_takes_task_out_of_queue_and_queue_keeps_moving(self):
+        release = threading.Event()
+        started = threading.Event()
+        ran = []
+
+        def slow_agent(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+            if task_id == self.running:
+                started.set()
+                release.wait(10)
+            ran.append(task_id)
+            return HumanReviewTests.fake_agent(agent_id, task)
+
+        with patch.object(orchestrator, "run_agent", side_effect=slow_agent), \
+             patch.object(orchestrator, "_save_and_test_code", return_value=None), \
+             patch.object(orchestrator.logger, "warning") as warning:
+            first = threading.Thread(target=orchestrator.orchestrate_task, args=(self.running,))
+            first.start()
+            self.assertTrue(started.wait(5))
+            waiting = []
+            for task_id in (self.cancelled, self.last):
+                orchestrator.queue_orchestration(task_id)
+                thread = threading.Thread(target=orchestrator.run_queued_orchestration,
+                                          args=(task_id,))
+                thread.start()
+                waiting.append(thread)
+            self.assertEqual(orchestrator.queue_positions(), {self.cancelled: 1, self.last: 2})
+
+            response = self.client.post(f"/tasks/{self.cancelled}/cancel")
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn("queue_position", response.json())
+            waiting[0].join(5)
+            self.assertFalse(waiting[0].is_alive())
+            self.assertEqual(orchestrator.queue_positions(), {self.last: 1})
+            tasks = {task["id"]: task for task in self.client.get("/tasks").json()}
+            self.assertNotIn("queue_position", tasks[self.cancelled])
+            self.assertEqual(tasks[self.last]["queue_position"], 1)
+
+            release.set()
+            first.join(10)
+            waiting[1].join(10)
+
+        self.assertEqual(storage.get_task(self.cancelled)["status"], "cancelled")
+        self.assertEqual(storage.get_task(self.last)["status"], "completed")
+        self.assertNotIn(self.cancelled, ran)
+        self.assertIn(self.last, ran)
+        warning.assert_any_call("orchestration_skipped task_id=%s reason=left_queue",
+                                self.cancelled)
+        background = [c.args[1] for c in warning.call_args_list
+                      if c.args and c.args[0].startswith("orchestration_background")]
+        self.assertEqual(background, [self.last])
+        self.assertEqual(orchestrator.queue_positions(), {})
+
+    def test_sync_caller_waiting_in_queue_gets_409_when_cancelled(self):
+        orchestrator._running[0] = -1  # someone else is running
+        try:
+            result = {}
+
+            def call():
+                try:
+                    orchestrator.orchestrate_task(self.cancelled)
+                except orchestrator.TaskNotEligibleError as error:
+                    result["status"] = error.status
+
+            thread = threading.Thread(target=call)
+            thread.start()
+            for _ in range(50):
+                if orchestrator.queue_positions():
+                    break
+                threading.Event().wait(0.05)
+            self.client.post(f"/tasks/{self.cancelled}/cancel")
+            thread.join(5)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(result, {"status": "left_queue"})
+        finally:
+            with orchestrator._queue:
+                orchestrator._running[0] = None
+                orchestrator._queue.notify_all()
+
+
 class RootRouteTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
