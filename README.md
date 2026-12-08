@@ -101,7 +101,7 @@ Uma vez por dia (ao subir e depois conferindo a cada hora) o app copia `data/off
 
 ```powershell
 docker compose stop astro-office
-Copy-Item dataackups\office-20261208-143349.db data\office.db
+Copy-Item data\backups\office-20261208-143349.db data\office.db
 docker compose start astro-office
 ```
 
