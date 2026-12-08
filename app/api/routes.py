@@ -17,6 +17,7 @@ from app.core.orchestrator import (
     create_task_in_office,
     get_office_plan,
     orchestrate_task,
+    pytest_phases,
     queue_orchestration,
     queue_positions,
     run_queued_orchestration,
@@ -168,16 +169,24 @@ def create_task(request: TaskRequest):
     )
 
 
-def _with_queue_position(task, positions, progress=None):
+def _with_queue_position(task, positions, progress=None, pytest=None):
     if task["id"] in positions and task.get("status") == "pending":
         task = {**task, "queue_position": positions[task["id"]]}
+    if task.get("status") != "in_progress":
+        return task
     running = (progress or {}).get(task["id"])
-    if running and task.get("status") == "in_progress":
+    if not running and task["id"] in (pytest or {}):
+        return {**task, "progress": {
+            "phase": "pytest", "agent_id": None,
+            "started_at": pytest[task["id"]], "step": None, "total_steps": None,
+        }}
+    if running:
         order = running.get("execution_order") or None
         step = None
         if order and running["agent_id"] in order:
             step = order.index(running["agent_id"]) + 1
         task = {**task, "progress": {
+            "phase": "agent",
             "agent_id": running["agent_id"],
             "started_at": running["started_at"],
             "step": step,
@@ -189,8 +198,8 @@ def _with_queue_position(task, positions, progress=None):
 @router.get("/tasks")
 def list_tasks_endpoint():
     positions = queue_positions()
-    progress = get_running_progress()
-    return [_with_queue_position(task, positions, progress) for task in get_tasks()]
+    progress, pytest = get_running_progress(), pytest_phases()
+    return [_with_queue_position(task, positions, progress, pytest) for task in get_tasks()]
 
 
 @router.get("/tasks/{task_id}")
@@ -203,7 +212,8 @@ def task_details(task_id: int):
             detail="Task not found",
         )
 
-    return _with_queue_position(task, queue_positions(), get_running_progress())
+    return _with_queue_position(task, queue_positions(), get_running_progress(),
+                                pytest_phases())
 
 
 @router.patch("/tasks/{task_id}")

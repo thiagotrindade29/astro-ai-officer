@@ -94,6 +94,16 @@ def _log_correction(task_id, execution_id, outcome, before, after):
         pass
 
 
+_pytest_lock = threading.Lock()
+_pytest_running = {}   # task_id -> started_at (ISO) while waiting for the sandbox
+
+
+def pytest_phases():
+    """{task_id: started_at} for tasks waiting for the sandbox pytest now."""
+    with _pytest_lock:
+        return dict(_pytest_running)
+
+
 def _save_and_test_code(task_id, response):
     """Save the engineer's code and run pytest in the sandbox. Never raises."""
     saved_path = None
@@ -102,12 +112,17 @@ def _save_and_test_code(task_id, response):
     except Exception:
         # Saving code is best effort and cannot affect orchestration.
         logger.warning("code_save_failed task_id=%s", task_id)
+    with _pytest_lock:
+        _pytest_running[task_id] = datetime.now(timezone.utc).isoformat()
     try:
         return run_sandbox_tests(task_id, saved_path)
     except Exception:
         # Sandbox tests are advisory and cannot affect orchestration.
         logger.warning("sandbox_tests_failed task_id=%s", task_id)
         return None
+    finally:
+        with _pytest_lock:
+            _pytest_running.pop(task_id, None)
 
 
 def _record_sandbox_result(execution_id, sandbox_result):

@@ -622,7 +622,7 @@ class TaskProgressTests(unittest.TestCase):
 
     def test_in_progress_task_shows_current_agent_step_and_start(self):
         task_id = self.running_task()
-        expected = {"agent_id": "software_engineer", "started_at": self.now,
+        expected = {"phase": "agent", "agent_id": "software_engineer", "started_at": self.now,
                     "step": 2, "total_steps": 3}
         self.assertEqual(self.client.get(f"/tasks/{task_id}").json()["progress"], expected)
         listed = {t["id"]: t for t in self.client.get("/tasks").json()}
@@ -635,6 +635,37 @@ class TaskProgressTests(unittest.TestCase):
         for task_id in (stale, pending):
             self.assertNotIn("progress", self.client.get(f"/tasks/{task_id}").json())
         self.assertTrue(all("progress" not in t for t in self.client.get("/tasks").json()))
+
+    def test_pytest_phase_shows_while_waiting_for_the_sandbox(self):
+        task_id = self.running_task()
+        with storage.get_connection() as connection:
+            connection.execute("UPDATE agent_executions SET status = 'completed' WHERE task_id = ?",
+                               (task_id,))
+            connection.commit()
+        seen = {}
+
+        def fake_sandbox(sandbox_task_id, code_path):
+            seen["phases"] = orchestrator.pytest_phases()
+            seen["api"] = self.client.get(f"/tasks/{task_id}").json().get("progress")
+            seen["list"] = {t["id"]: t for t in self.client.get("/tasks").json()}[task_id].get("progress")
+            return {"status": "passed", "summary": "1 passed"}
+
+        with patch.object(orchestrator, "save_engineer_code", return_value="engenheiro.py"),              patch.object(orchestrator, "run_sandbox_tests", side_effect=fake_sandbox):
+            result = orchestrator._save_and_test_code(task_id, "codigo")
+
+        self.assertEqual(result["status"], "passed")
+        self.assertIn(task_id, seen["phases"])
+        for progress in (seen["api"], seen["list"]):
+            self.assertEqual(progress, {"phase": "pytest", "agent_id": None,
+                                        "started_at": seen["phases"][task_id],
+                                        "step": None, "total_steps": None})
+        self.assertEqual(orchestrator.pytest_phases(), {})
+        self.assertNotIn("progress", self.client.get(f"/tasks/{task_id}").json())
+
+    def test_pytest_phase_is_cleared_on_error(self):
+        with patch.object(orchestrator, "save_engineer_code", return_value="engenheiro.py"),              patch.object(orchestrator, "run_sandbox_tests", side_effect=RuntimeError("boom")):
+            self.assertIsNone(orchestrator._save_and_test_code(5, "codigo"))
+        self.assertEqual(orchestrator.pytest_phases(), {})
 
     def test_agent_outside_plan_has_no_step(self):
         task_id = self.running_task(agent="extra_agent")

@@ -168,7 +168,8 @@ function taskActions(task) {
   if (task.status === "in_progress" && task.progress) {
     const { agent_id: agent, step, total_steps: total, started_at: started } = task.progress;
     const stepLabel = step && total ? ` (${escapeHtml(step)}/${escapeHtml(total)})` : "";
-    return `<span class="muted-value task-progress"><span class="spinner"></span> Orchestrating · ${escapeHtml(agent)}${stepLabel} · <span class="progress-elapsed" data-started="${escapeHtml(started)}">${escapeHtml(elapsedSince(started))}</span></span>`;
+    const what = task.progress.phase === "pytest" ? "pytest" : escapeHtml(agent);
+    return `<span class="muted-value task-progress"><span class="spinner"></span> Orchestrating · ${what}${stepLabel} · <span class="progress-elapsed" data-started="${escapeHtml(started)}">${escapeHtml(elapsedSince(started))}</span></span>`;
   }
   if (orchestrating.has(task.id) || task.status === "in_progress") {
     return '<span class="muted-value"><span class="spinner"></span> Orchestrating…</span>';

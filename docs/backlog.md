@@ -423,4 +423,21 @@ e o painel mostrou "Sandbox offline" com ponto vermelho. Com `docker compose sta
 `ready` e o painel ficou verde sozinho. Um pedido manual de pytest para o código da #41 deu
 `2 passed`: a imagem nova continua rodando os testes.
 
+### S6-16: progresso mostra quando o pytest está rodando
+No S6-10, entre o engenheiro e o QA (pytest no sandbox, até 60 s se o sandbox não responde) o
+painel voltava a "Orchestrating…" sem dizer o que estava acontecendo.
+
+Critérios de aceite:
+- Enquanto a orquestração espera o pytest do sandbox, `progress` da tarefa vem com
+  `{"phase": "pytest", "agent_id": null, "started_at", "step": null, "total_steps": null}`.
+- Com um agente rodando, `progress` ganha `"phase": "agent"` (o resto como no S6-10).
+- A marca do pytest some ao terminar, inclusive se der erro.
+- O painel mostra "Orchestrating · pytest · 12s", com o tempo andando.
+
+Resultado do teste real (07/12/2026, 7b): o sandbox foi parado antes, para a espera durar. A
+tarefa 45 chegou à fase `pytest` às 21:55:30, e o painel mostrou "Orchestrating · pytest · 8.0s"
+com "Sandbox offline" ao lado. O sandbox subiu de novo antes dos 60 s, pegou o pedido pendente e
+deu `1 passed`. Às 21:55:54 o progresso passou a `agent qa_engineer`, e a tarefa terminou
+`completed` às 21:57:09.
+
 ## Próximas (ideias)

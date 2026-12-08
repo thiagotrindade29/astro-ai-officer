@@ -47,7 +47,8 @@ diz se o `astro-sandbox` está no ar. Sem ele a orquestração continua, mas sem
    vez; as outras esperam em fila (`queue_position` em `GET /tasks`, "Queued · #n" no painel).
    A fila em segundo plano sobrevive a reinício: ao subir, as tarefas que esperavam voltam sozinhas.
    Enquanto roda, o painel mostra o agente atual, a etapa do plano e o tempo
-   ("Orchestrating · software_engineer (1/2) · 1m 20s"); na API, campo `progress` da tarefa.
+   ("Orchestrating · software_engineer (1/2) · 1m 20s"), ou "Orchestrating · pytest · 12s" enquanto
+   espera o sandbox; na API, campo `progress` da tarefa (`phase`: `agent` ou `pytest`).
 3. **Engenheiro**: o código vai para `workspace/task_<id>/engenheiro.py` (nunca é sobrescrito;
    versões seguintes viram `engenheiro_2.py`...).
 4. **Checagens sem IA**: sintaxe Python, segredos fixos, debug ligado, chamadas perigosas,
