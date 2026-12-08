@@ -1,4 +1,5 @@
 import { dashboardApi, healthApi, tasksApi } from "./api.js";
+import { matchesSearch } from "./task_search.js";
 
 const ACTIVITY_PAGE_SIZE = 8;
 const REFRESH_INTERVAL_MS = 5_000;
@@ -13,6 +14,7 @@ const TASK_FILTERS = {
   needs_human: (task) => Boolean(task.needs_human_reason),
 };
 let taskFilter = "all";
+let taskSearch = "";
 let taskPage = 0;
 let lastTasks = [];
 const orchestrating = new Set();
@@ -203,26 +205,29 @@ function updateFilterCounts(tasks) {
 
 function renderTasks(tasks) {
   lastTasks = tasks;
-  const filtered = tasks.filter(TASK_FILTERS[taskFilter] || TASK_FILTERS.all);
+  const searched = tasks.filter((task) => matchesSearch(task, taskSearch));
+  const filtered = searched.filter(TASK_FILTERS[taskFilter] || TASK_FILTERS.all);
   const lastPage = Math.max(0, Math.ceil(filtered.length / TASKS_PAGE_SIZE) - 1);
   taskPage = Math.min(taskPage, lastPage);
   const start = taskPage * TASKS_PAGE_SIZE;
   const shown = filtered.slice(start, start + TASKS_PAGE_SIZE);
   // Re-render only on change, so buttons are not replaced under the user's click.
-  const signature = JSON.stringify([tasks, taskFilter, taskPage, [...orchestrating]]);
+  const signature = JSON.stringify([tasks, taskFilter, taskSearch, taskPage, [...orchestrating]]);
   if (signature === lastTasksSignature && $("#tasks-body").dataset.loaded) return;
   lastTasksSignature = signature;
   $("#tasks-body").dataset.loaded = "true";
   $("#task-section-count").textContent = `${tasks.length} tasks`;
   $("#nav-task-count").textContent = tasks.length;
-  updateFilterCounts(tasks);
+  updateFilterCounts(searched);
   $("#tasks-page-label").textContent = filtered.length
     ? `Showing ${start + 1}–${start + shown.length} of ${filtered.length}`
     : "No tasks";
   $("#tasks-prev-page").disabled = taskPage === 0;
   $("#tasks-next-page").disabled = taskPage >= lastPage;
   if (!shown.length) {
-    const message = tasks.length
+    const message = taskSearch.trim() && tasks.length
+      ? "<strong>No tasks match your search</strong><span>Try other words or press Esc to clear.</span>"
+      : tasks.length
       ? "<strong>No tasks with this status</strong><span>Choose another filter.</span>"
       : "<strong>No tasks yet</strong><span>Create a task above to start.</span>";
     $("#tasks-body").innerHTML = `<tr><td colspan="4"><div class="empty-state table-empty"><span class="empty-icon">☰</span>${message}</div></td></tr>`;
@@ -565,6 +570,18 @@ $("#task-detail-body").addEventListener("submit", (event) => {
 $("#task-detail-close").addEventListener("click", () => $("#task-detail").close());
 $("#task-filter").addEventListener("change", (event) => {
   taskFilter = event.target.value;
+  taskPage = 0;
+  renderTasks(lastTasks);
+});
+$("#task-search").addEventListener("input", (event) => {
+  taskSearch = event.target.value;
+  taskPage = 0;
+  renderTasks(lastTasks);
+});
+$("#task-search").addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !event.target.value) return;
+  event.target.value = "";
+  taskSearch = "";
   taskPage = 0;
   renderTasks(lastTasks);
 });

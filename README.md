@@ -41,6 +41,8 @@ diz se o `astro-sandbox` está no ar. Sem ele a orquestração continua, mas sem
 (cada execução espera até 60 s pelo resultado). Para subir: `docker compose up -d astro-sandbox`.
 
 1. **Criar**: pelo painel (seção *Tasks*) ou `POST /tasks`.
+   Na lista, o campo de busca filtra por título/descrição (sem acento nem maiúscula) ou `#id`;
+   combina com o filtro *Show*, e o Esc limpa.
 2. **Orquestrar**: botão *Orchestrate* (roda em segundo plano; o painel avisa quando termina)
    ou `POST /tasks/{id}/orchestrate`. Com `?background=true` a API responde `202` na hora;
    sem ele, a chamada espera o fim (1 a 6 minutos com Ollama). Só uma orquestração roda por

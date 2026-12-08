@@ -440,4 +440,22 @@ com "Sandbox offline" ao lado. O sandbox subiu de novo antes dos 60 s, pegou o p
 deu `1 passed`. Às 21:55:54 o progresso passou a `agent qa_engineer`, e a tarefa terminou
 `completed` às 21:57:09.
 
+### S6-17: busca na lista de tarefas
+Com 45 tarefas e só o filtro por status, achar "aquela do CPF" exige folhear páginas.
+
+Critérios de aceite:
+- Campo de busca ao lado do filtro *Show*: filtra por título e descrição, sem diferenciar
+  maiúsculas nem acentos ("funcao" acha "função"). Com várias palavras, todas precisam aparecer.
+- `#12` acha a tarefa 12; um número sozinho também acha o id (além do texto).
+- Combina com o filtro de status e a paginação (volta à página 1 ao digitar); os números do
+  filtro contam só o que bate com a busca.
+- Sem resultado: "No tasks match your search". O `Esc` limpa a busca.
+- A lógica fica num módulo JS puro (`task_search.js`), testado pelo pytest com o Node
+  (o teste é pulado se o Node não estiver instalado).
+
+Resultado do teste real (08/12/2026): no painel, sem reiniciar o app (o no-cache do S6-13 já
+trouxe o JS novo). Digitar "cpf" mostrou as 4 tarefas "Validar CPF" (#34, #33, #32, #29), com o
+filtro contando "All (4)" e "Completed (4)". "#45" mostrou só a tarefa 45; "xyz nada" mostrou
+"No tasks match your search"; o Esc limpou a busca e voltou a "Showing 1–10 of 45".
+
 ## Próximas (ideias)
