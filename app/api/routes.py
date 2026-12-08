@@ -28,7 +28,7 @@ from app.core.orchestrator import (
 )
 from app.agents.errors import ExecutionFailure
 from app.providers.health import check_ai_provider
-from app.core.task_report import build_task_report
+from app.core.task_report import build_task_report, final_code
 from app.core.quality import compare_task_family, get_quality
 from app.core.sandbox_tests import sandbox_health
 from app.core.dashboard import (
@@ -320,6 +320,15 @@ def compare_task_endpoint(task_id: int):
     if family is None:
         raise HTTPException(status_code=404, detail="Task not found")
     return family
+
+
+@router.get("/tasks/{task_id}/code")
+def task_code_endpoint(task_id: int):
+    """The final code of the task (latest engineer run of the active plan)."""
+    code = final_code(task_id)
+    if code is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return code
 
 
 @router.get("/tasks/{task_id}/report")

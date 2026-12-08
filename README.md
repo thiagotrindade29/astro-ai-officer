@@ -80,6 +80,8 @@ diz se o `astro-sandbox` está no ar. Sem ele a orquestração continua, mas sem
 12. **Editar**: botão *Edit* no detalhe (tarefas `pending`/`failed`) ou `PATCH /tasks/{id}` com
     `{"title": "...", "description": "..."}` (um ou os dois). Bom para corrigir uma descrição
     vaga antes do *Retry*; a próxima rodada já usa o texto novo.
+13. **Relatório**: *Download report* no detalhe ou `GET /tasks/{id}/report` baixa `task_<id>.md`
+    com descrição, plano, código final, pytest, parecer do QA e a tabela de execuções.
 14. **Modelo por tarefa** (só Ollama): o seletor *Model* ao criar (ou no *Edit*) escolhe o modelo
     daquela tarefa entre os instalados; *Default* usa `OLLAMA_MODEL`. Pela API, `"model"` no
     `POST /tasks` ou no `PATCH /tasks/{id}` (`""` volta ao padrão). Modelo não instalado dá 422
@@ -95,8 +97,9 @@ diz se o `astro-sandbox` está no ar. Sem ele a orquestração continua, mas sem
 16. **Comparar**: o detalhe de uma tarefa com cópias mostra *Compare* (ou
     `GET /tasks/{id}/compare`): a original e as cópias lado a lado, com modelo, status, pytest
     (de primeira → no fim) e tempo da última rodada. Clique numa linha para abrir a tarefa.
-13. **Relatório**: *Download report* no detalhe ou `GET /tasks/{id}/report` baixa `task_<id>.md`
-    com descrição, plano, código final, pytest, parecer do QA e a tabela de execuções.
+17. **Código final**: o detalhe mostra *Final code* (ou `GET /tasks/{id}/code`): o código da
+    última execução do engenheiro no plano ativo, com o pytest e o modelo, e os botões *Copy* e
+    *Download* (`task_<id>.py`).
 
 ## Pelo PowerShell
 

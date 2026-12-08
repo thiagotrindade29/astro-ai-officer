@@ -39,6 +39,38 @@ def _latest(executions, agent_id):
     return None
 
 
+def final_code(task_id):
+    """S6-29: the code a task produced (latest engineer run of the active plan).
+
+    None when the task does not exist; {"code": None, ...} when there is no code block.
+    """
+    task = get_task(task_id)
+    if task is None:
+        return None
+    plan = get_task_plan(task_id)
+    executions = get_executions(task_id=task_id, limit=None)
+    current = [e for e in executions if plan and e.get("plan_id") == plan["plan_id"]] or executions
+    engineer = _latest(current, "software_engineer")
+    block = extract_code_block(engineer.get("output")) if engineer else None
+    if not block:
+        return {"task_id": task_id, "code": None, "language": None, "extension": None,
+                "filename": None, "execution_id": engineer["id"] if engineer else None,
+                "model": engineer.get("model") if engineer else None, "pytest": None}
+    extension, code = block
+    return {
+        "task_id": task_id,
+        "code": code,
+        "language": _LANGUAGES.get(extension),
+        "extension": extension,
+        "filename": f"task_{task_id}{extension}",
+        "execution_id": engineer["id"],
+        "model": engineer.get("model"),
+        "pytest": ({"status": engineer["sandbox_status"],
+                    "summary": engineer.get("sandbox_summary")}
+                   if engineer.get("sandbox_status") else None),
+    }
+
+
 def build_task_report(task_id):
     """Markdown report of a task, or None when the task does not exist."""
     task = get_task(task_id)

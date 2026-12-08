@@ -715,4 +715,26 @@ aviso de fim foi conferido com o pedido de duplicar interceptado no navegador (d
 `completed`): o refresh seguinte mostrou "Task #53 completed.". Achado no teste: a caixa "Orchestrate
 the copy now" esticava na largura do formulário (regra `.task-edit-form label`); corrigido.
 
+### S6-29: código final no detalhe
+O que o escritório entrega é o código, mas no painel ele fica dentro do cartão da execução (entre
+correções) ou no relatório baixado. Para usar o resultado é preciso achar a execução certa.
+
+Critérios de aceite:
+- `GET /tasks/{id}/code` devolve o código final: o bloco de código da última execução
+  `completed` do `software_engineer` no plano ativo (o mesmo do relatório, S6-21), com
+  `language`, `extension`, `filename` (`task_<id>` + extensão), `execution_id`, `model` e o
+  pytest daquela execução (`status`, `summary`). Sem código: `{"code": null}`. 404 se a tarefa
+  não existe.
+- Resposta sem bloco de código (texto puro) não vira "código": `code` fica `null`.
+- O detalhe da tarefa mostra a seção *Final code* logo depois das ações, com o pytest e o modelo,
+  o código em bloco rolável e os botões *Copy* (área de transferência) e *Download* (arquivo
+  `task_<id>.<ext>`, sem abrir o código numa URL).
+
+Resultado do teste real (08/12/2026): `GET /tasks/53/code` devolveu `task_53.py` (python), da
+execução #119 com `qwen2.5-coder:3b` e pytest `passed` (3 passed). Na 50, a correção venceu: veio a
+execução #115 (`passed`), não a #114 que falhou. A tarefa 1 (resposta sem bloco de código) deu
+`code: null`. No painel, o detalhe da 53 mostrou *Final code* logo depois das ações; *Copy* avisou
+"Code of task #53 copied." e *Download* (clique interceptado na página, nada salvo) gerou
+`task_53.py` por blob com os mesmos 409 caracteres da API.
+
 ## Próximas (ideias)

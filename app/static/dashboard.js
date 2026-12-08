@@ -369,6 +369,46 @@ function renderExecutions(executions) {
 }
 
 let detailTask = null;
+let detailCode = null;
+
+// S6-29: the code the task produced, ready to copy or download.
+function renderFinalCode(code, taskId) {
+  if (!code) return "";
+  const id = escapeHtml(taskId);
+  const pytest = code.pytest
+    ? `pytest ${escapeHtml(code.pytest.status)}${code.pytest.summary ? ` (${escapeHtml(code.pytest.summary)})` : ""}`
+    : "no pytest result";
+  const meta = [escapeHtml(code.filename), pytest, code.model ? escapeHtml(code.model) : null,
+    `execution #${escapeHtml(code.execution_id)}`].filter(Boolean).join(" · ");
+  return `<h3>Final code</h3><p class="detail-meta">${meta}</p><pre class="final-code">${escapeHtml(code.code)}</pre><div class="task-actions detail-actions"><button class="task-action" type="button" data-action="code-copy" data-task="${id}">Copy</button><button class="task-action" type="button" data-action="code-download" data-task="${id}">Download ${escapeHtml(code.filename)}</button></div>`;
+}
+
+async function copyFinalCode() {
+  if (!detailCode) return;
+  try {
+    await navigator.clipboard.writeText(detailCode.code);
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = detailCode.code;
+    document.body.append(area);
+    area.select();
+    document.execCommand("copy");
+    area.remove();
+  }
+  showToast(`Code of task #${detailCode.task_id} copied.`);
+}
+
+function downloadFinalCode() {
+  if (!detailCode) return;
+  const url = URL.createObjectURL(new Blob([detailCode.code], { type: "text/plain" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = detailCode.filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 // S6-27: the task, its original and its copies side by side (latest run of each).
 function renderCompare(family, currentId) {
@@ -506,12 +546,14 @@ async function openTaskDetail(taskId) {
   $("#task-detail-body").innerHTML = '<div class="table-loading"><span class="spinner"></span>Loading task…</div>';
   if (!dialog.open) dialog.showModal();
   try {
-    const [task, plan, executions, family] = await Promise.all([
+    const [task, plan, executions, family, code] = await Promise.all([
       tasksApi.get(taskId),
       tasksApi.plan(taskId).catch(() => null),
       tasksApi.executions(taskId).catch(() => []),
       tasksApi.compare(taskId).catch(() => null),
+      tasksApi.code(taskId).catch(() => null),
     ]);
+    detailCode = code?.code ? code : null;
     if (Number(dialog.dataset.task) !== taskId) return;
     $("#task-detail-title").textContent = `#${task.id} ${task.title}`;
     const flag = task.needs_human_reason
@@ -538,7 +580,7 @@ async function openTaskDetail(taskId) {
     const planHtml = plan
       ? `<p class="detail-meta">Plan #${escapeHtml(plan.plan_id)} · ${escapeHtml(plan.status)} · ${(plan.execution_order || []).map(escapeHtml).join(" → ")}</p>`
       : '<p class="detail-meta">No plan yet.</p>';
-    $("#task-detail-body").innerHTML = `<p class="detail-description">${escapeHtml(task.description)}</p><p><span class="status-pill table-status ${statusClass(task.status)}"><i></i>${escapeHtml(String(task.status).replace("_", " "))}</span>${modelBadge(task)}</p>${task.duplicated_from ? `<p class="detail-meta">Copy of #${escapeHtml(task.duplicated_from)}</p>` : ""}${flag}${review}${actions}${renderCompare(family, task.id)}<h3>Plan</h3>${planHtml}<h3>Executions</h3>${renderExecutions(executions)}`;
+    $("#task-detail-body").innerHTML = `<p class="detail-description">${escapeHtml(task.description)}</p><p><span class="status-pill table-status ${statusClass(task.status)}"><i></i>${escapeHtml(String(task.status).replace("_", " "))}</span>${modelBadge(task)}</p>${task.duplicated_from ? `<p class="detail-meta">Copy of #${escapeHtml(task.duplicated_from)}</p>` : ""}${flag}${review}${actions}${renderFinalCode(detailCode, task.id)}${renderCompare(family, task.id)}<h3>Plan</h3>${planHtml}<h3>Executions</h3>${renderExecutions(executions)}`;
   } catch (error) {
     $("#task-detail-body").innerHTML = `<div class="inline-error">Task details are unavailable: ${escapeHtml(error.message)}</div>`;
   }
@@ -720,6 +762,14 @@ function handleTaskAction(event) {
   }
   if (button.dataset.action === "duplicate") {
     showDuplicateForm(taskId);
+    return;
+  }
+  if (button.dataset.action === "code-copy") {
+    copyFinalCode();
+    return;
+  }
+  if (button.dataset.action === "code-download") {
+    downloadFinalCode();
     return;
   }
   button.disabled = true;

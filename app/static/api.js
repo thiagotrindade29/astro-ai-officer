@@ -80,6 +80,7 @@ export const tasksApi = {
   plan: (taskId) => getJson(`/tasks/${taskId}/plan`),
   executions: (taskId) => getJson(`/tasks/${taskId}/executions`),
   compare: (taskId) => getJson(`/tasks/${taskId}/compare`),
+  code: (taskId) => getJson(`/tasks/${taskId}/code`),
   create: (title, description, model) =>
     sendJson("POST", "/tasks", model ? { title, description, model } : { title, description }),
   orchestrate: (taskId) => sendJson("POST", `/tasks/${taskId}/orchestrate?background=true`),

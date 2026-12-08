@@ -1547,6 +1547,17 @@ tbody tr:hover {
   margin-top:6px;
   color:#aab4c3
 }
+.final-code {
+  max-height:320px;
+  overflow:auto;
+  margin:6px 0 8px;
+  padding:10px;
+  border-radius:6px;
+  background:#0b0e14;
+  color:#dbe2ec;
+  font-size:11px;
+  white-space:pre
+}
 .detail-text pre {
   max-height:360px;
   overflow:auto;
