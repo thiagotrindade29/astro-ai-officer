@@ -164,6 +164,11 @@ function renderActivity(data) {
 
 function taskActions(task) {
   const id = escapeHtml(task.id);
+  if (task.waiting_for_ai && task.status === "pending") {
+    const since = task.waiting_for_ai.since;
+    const what = task.waiting_for_ai.status === "model_missing" ? "Ollama model" : "Ollama";
+    return `<span class="muted-value task-progress"><span class="spinner"></span> Waiting for ${what} · <span class="progress-elapsed" data-started="${escapeHtml(since)}">${escapeHtml(elapsedSince(since))}</span></span><button class="task-action cancel" type="button" data-action="cancel" data-task="${id}">Cancel</button>`;
+  }
   if (task.queue_position && task.status === "pending") {
     return `<span class="muted-value"><span class="spinner"></span> Queued · #${escapeHtml(task.queue_position)}</span><button class="task-action cancel" type="button" data-action="cancel" data-task="${id}">Cancel</button>`;
   }

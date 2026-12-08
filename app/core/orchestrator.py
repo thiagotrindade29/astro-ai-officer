@@ -24,6 +24,7 @@ from app.core.planner import create_execution_plan
 from app.core.code_artifacts import save_engineer_code
 from app.core.quality_checks import check_quality, issue_lines
 from app.core.sandbox_tests import run_sandbox_tests
+from app.providers.health import check_ai_provider
 
 
 logger = logging.getLogger(__name__)
@@ -766,13 +767,54 @@ def _run_in_turn(task_id):
             raise LeftQueueError(task_id)
         _waiting.pop(0)
         _running[0] = task_id
-    _forget_queued(task_id)
     try:
+        _wait_for_ai(task_id)
+        _forget_queued(task_id)
         return _orchestrate_and_record(task_id)
     finally:
         with _queue:
             _running[0] = None
             _queue.notify_all()
+
+
+AI_RECHECK_SECONDS = 15
+_ai_wake = threading.Event()
+_ai_waits = {}   # task_id -> {"status", "since"} while holding the turn for the AI provider
+
+
+def ai_waits():
+    """{task_id: {"status", "since"}} for the task holding the turn until the AI is back."""
+    with _queue:
+        return {task_id: dict(item) for task_id, item in _ai_waits.items()}
+
+
+def _wait_for_ai(task_id):
+    """Hold the turn while the AI provider is down. Raises LeftQueueError if cancelled."""
+    started = None
+    try:
+        while True:
+            health = check_ai_provider(force=True)
+            if health["status"] not in ("offline", "model_missing"):
+                break
+            if started is None:
+                started = datetime.now(timezone.utc)
+                logger.warning("orchestration_waiting_ai task_id=%s status=%s",
+                               task_id, health["status"])
+            with _queue:
+                _ai_waits[task_id] = {"status": health["status"],
+                                      "since": started.isoformat()}
+            _ai_wake.wait(AI_RECHECK_SECONDS)
+            _ai_wake.clear()
+            task = get_task(task_id)
+            if task is None or task["status"] != "pending":
+                raise LeftQueueError(task_id)
+    finally:
+        with _queue:
+            _ai_waits.pop(task_id, None)
+    if started is not None:
+        waited = (datetime.now(timezone.utc) - started).total_seconds()
+        logger.warning("orchestration_ai_back task_id=%s waited_seconds=%s",
+                       task_id, round(waited))
 
 
 def _forget_queued(task_id):
@@ -969,6 +1011,7 @@ def cancel_task_in_office(task_id, note=None):
             raise TaskNotFoundError("Task not found")
         raise TaskNotCancellableError(current["status"])
     _leave_queue(task_id)
+    _ai_wake.set()  # a task holding the turn for the AI re-checks its status now
     try:
         logger.warning("task_cancelled task_id=%s previous_status=%s",
                        task_id, task["status"])

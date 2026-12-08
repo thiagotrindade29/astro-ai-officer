@@ -16,6 +16,7 @@ from app.core.orchestrator import (
     retry_task_in_office,
     create_task_in_office,
     get_office_plan,
+    ai_waits,
     orchestrate_task,
     pytest_phases,
     queue_orchestration,
@@ -169,9 +170,11 @@ def create_task(request: TaskRequest):
     )
 
 
-def _with_queue_position(task, positions, progress=None, pytest=None):
+def _with_queue_position(task, positions, progress=None, pytest=None, waits=None):
     if task["id"] in positions and task.get("status") == "pending":
         task = {**task, "queue_position": positions[task["id"]]}
+    if task["id"] in (waits or {}) and task.get("status") == "pending":
+        task = {**task, "waiting_for_ai": waits[task["id"]]}
     if task.get("status") != "in_progress":
         return task
     running = (progress or {}).get(task["id"])
@@ -198,8 +201,9 @@ def _with_queue_position(task, positions, progress=None, pytest=None):
 @router.get("/tasks")
 def list_tasks_endpoint():
     positions = queue_positions()
-    progress, pytest = get_running_progress(), pytest_phases()
-    return [_with_queue_position(task, positions, progress, pytest) for task in get_tasks()]
+    progress, pytest, waits = get_running_progress(), pytest_phases(), ai_waits()
+    return [_with_queue_position(task, positions, progress, pytest, waits)
+            for task in get_tasks()]
 
 
 @router.get("/tasks/{task_id}")
@@ -213,7 +217,7 @@ def task_details(task_id: int):
         )
 
     return _with_queue_position(task, queue_positions(), get_running_progress(),
-                                pytest_phases())
+                                pytest_phases(), ai_waits())
 
 
 @router.patch("/tasks/{task_id}")

@@ -458,4 +458,33 @@ trouxe o JS novo). Digitar "cpf" mostrou as 4 tarefas "Validar CPF" (#34, #33, #
 filtro contando "All (4)" e "Completed (4)". "#45" mostrou só a tarefa 45; "xyz nada" mostrou
 "No tasks match your search"; o Esc limpou a busca e voltou a "Showing 1–10 of 45".
 
+### S6-18: fila espera o Ollama voltar
+O S6-14 recusa novas orquestrações com o Ollama fora, mas as que já estão na fila (ou que voltam
+sozinhas ao subir o app, S6-08) rodam assim mesmo e falham na hora com
+`PROVIDER_COMMUNICATION_ERROR`, uma atrás da outra. Hoje de manhã o Ollama estava desligado:
+qualquer fila retomada teria virado uma sequência de `failed`.
+
+Critérios de aceite:
+- Quando chega a vez de uma tarefa, se o Ollama está `offline` ou `model_missing`, ela segura a
+  vez e espera, conferindo de novo a cada 15 s, em vez de rodar e falhar. As de trás continuam
+  esperando, na mesma ordem.
+- Logs `orchestration_waiting_ai task_id=... status=...` (uma vez, ao começar a esperar) e
+  `orchestration_ai_back task_id=... waited_seconds=...` (quando o Ollama volta e ela roda).
+- `GET /tasks` e `GET /tasks/{id}` trazem `waiting_for_ai` (`{"status", "since"}`) nessa
+  tarefa, que continua `pending`.
+- O painel mostra "Waiting for Ollama · 1m 10s" (o tempo anda), com o botão Cancel.
+- Cancelar durante a espera acorda a fila na hora: a tarefa não roda e a próxima assume a vez.
+- Reiniciar o app durante a espera não perde a tarefa: ela continua marcada na fila (S6-08).
+- Outros provedores (mock) não esperam.
+
+Resultado do teste real (08/12/2026, 7b): o Ollama voltou antes do teste (a tarefa 46, retomada
+com ele `ready`, rodou direto, sem esperar). Para simular a queda sem mexer no Ollama do usuário,
+um segundo uvicorn dentro do container, com `OLLAMA_URL` numa porta fechada, retomou a tarefa
+47 (marcada na fila). Ele logou `orchestration_waiting_ai task_id=47 status=offline`, e a
+tarefa ficou `pending` com `waiting_for_ai` e `queued_at`. Esse processo foi morto
+(SIGKILL) no meio da espera; a 47 continuou marcada na fila. Ao reiniciar o app principal,
+`orchestration_resumed task_ids=47`: ela rodou com o Ollama real, pytest `1 passed`,
+`completed`. A tela "Waiting for Ollama · 1m 11s" com Cancel foi conferida no painel com uma
+resposta simulada no navegador.
+
 ## Próximas (ideias)

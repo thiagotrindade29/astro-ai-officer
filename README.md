@@ -35,7 +35,9 @@ Dois containers sobem:
 Antes de orquestrar, confira o Ollama: o painel mostra "Ollama · <modelo>" com ponto verde
 quando está pronto, ou "Ollama offline" / "Model not installed" com ponto vermelho
 (`GET /health/ai`). Sem o Ollama pronto, *Orchestrate* e *Retry* respondem 503
-`ai_provider_unavailable` e a tarefa não é tocada.
+`ai_provider_unavailable` e a tarefa não é tocada. Se o Ollama cair com tarefas já na fila
+(ou na retomada ao subir o app), a fila espera: a tarefa da vez mostra "Waiting for Ollama · 1m"
+(`waiting_for_ai` na API), confere de novo a cada 15 s e roda quando ele volta; Cancel libera a vez.
 Logo abaixo, "Sandbox · pytest" (verde) ou "Sandbox offline" (vermelho; `GET /health/sandbox`)
 diz se o `astro-sandbox` está no ar. Sem ele a orquestração continua, mas sem pytest
 (cada execução espera até 60 s pelo resultado). Para subir: `docker compose up -d astro-sandbox`.
@@ -126,6 +128,8 @@ python -m pytest -q
 | `task_cancelled` | Tarefa cancelada (status anterior) |
 | `task_edited` | Título/descrição alterados (campos) |
 | `orchestration_skipped` | Tarefa saiu da fila (cancelada) antes da vez; não roda |
+| `orchestration_waiting_ai` | Tarefa da vez segura a fila esperando o Ollama (status) |
+| `orchestration_ai_back` | Ollama voltou; a tarefa roda (segundos esperados) |
 | `task_retry` | Tarefa `failed` voltou para a fila pelo *Retry* |
 | `human_review` | Revisão humana (approve/reopen) |
 | `orchestration_interrupted` | Ao subir, tarefas presas por reinício viraram `failed` (pode voltar a `pending` e rodar de novo) |

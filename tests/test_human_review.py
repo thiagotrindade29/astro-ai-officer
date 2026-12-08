@@ -2,6 +2,7 @@ import importlib
 import sys
 import tempfile
 import threading
+import time
 import types
 import unittest
 from datetime import datetime, timezone
@@ -848,6 +849,129 @@ class CancelQueuedTaskTests(unittest.TestCase):
             with orchestrator._queue:
                 orchestrator._running[0] = None
                 orchestrator._queue.notify_all()
+
+
+class QueueWaitsForAiTests(unittest.TestCase):
+    """S6-18: a queued task holds its turn while Ollama is down instead of failing."""
+
+    def setUp(self):
+        from app.core import orchestrator
+        self.orchestrator = orchestrator
+        self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.original_db_path = storage.DB_PATH
+        storage.DB_PATH = Path(self.temp_dir.name) / "office.db"
+        storage.initialize_database()
+        self.routes = importlib.import_module("app.api.routes")
+        app = FastAPI()
+        app.include_router(self.routes.router)
+        self.client = TestClient(app)
+        now = datetime.now(timezone.utc).isoformat()
+        self.first = storage.create_task("Implement the backend API", "Primeira", now)
+        self.second = storage.create_task("Implement the backend API", "Segunda", now)
+        self.health = {"status": "offline"}
+        self.patches = [
+            patch.object(orchestrator, "check_ai_provider",
+                         side_effect=lambda force=False: {"provider": "ollama", "model": "m",
+                                                          "message": "", **self.health}),
+            patch.object(orchestrator, "AI_RECHECK_SECONDS", 0.05),
+            patch.object(orchestrator, "_save_and_test_code", return_value=None),
+            patch.dict("os.environ", {"AI_PROVIDER": "mock"}),
+        ]
+        for item in self.patches:
+            item.start()
+
+    def tearDown(self):
+        for item in reversed(self.patches):
+            item.stop()
+        with self.orchestrator._queue:
+            for task_id in (self.first, self.second):
+                if task_id in self.orchestrator._waiting:
+                    self.orchestrator._waiting.remove(task_id)
+        storage.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def start(self, task_id):
+        self.orchestrator.queue_orchestration(task_id)
+        thread = threading.Thread(target=self.orchestrator.run_queued_orchestration,
+                                  args=(task_id,), daemon=True)
+        thread.start()
+        return thread
+
+    def wait_until(self, condition, seconds=5):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if condition():
+                return True
+            time.sleep(0.02)
+        return False
+
+    def test_waits_while_offline_then_runs_in_order_when_back(self):
+        ran = []
+
+        def agent(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+            ran.append(task_id)
+            return HumanReviewTests.fake_agent(agent_id, task)
+
+        with patch.object(self.orchestrator, "run_agent", side_effect=agent), \
+             patch.object(self.orchestrator.logger, "warning") as warning:
+            threads = [self.start(self.first), self.start(self.second)]
+            self.assertTrue(self.wait_until(lambda: self.first in self.orchestrator.ai_waits()))
+            time.sleep(0.2)
+            self.assertEqual(ran, [])
+            first = self.client.get(f"/tasks/{self.first}").json()
+            self.assertEqual((first["status"], first["waiting_for_ai"]["status"]),
+                             ("pending", "offline"))
+            self.assertTrue(first["waiting_for_ai"]["since"])
+            self.assertTrue(storage.get_task(self.first)["queued_at"])
+            listed = {t["id"]: t for t in self.client.get("/tasks").json()}
+            self.assertIn("waiting_for_ai", listed[self.first])
+            self.assertEqual(listed[self.second]["queue_position"], 1)
+            self.assertNotIn("waiting_for_ai", listed[self.second])
+
+            self.health = {"status": "ready"}
+            for thread in threads:
+                thread.join(5)
+
+        self.assertEqual(storage.get_task(self.first)["status"], "completed")
+        self.assertEqual(storage.get_task(self.second)["status"], "completed")
+        self.assertLess(ran.index(self.first), ran.index(self.second))
+        self.assertEqual(self.orchestrator.ai_waits(), {})
+        messages = [c.args[0] for c in warning.call_args_list if c.args]
+        self.assertEqual(messages.count("orchestration_waiting_ai task_id=%s status=%s"), 1)
+        warning.assert_any_call("orchestration_waiting_ai task_id=%s status=%s",
+                                self.first, "offline")
+        self.assertTrue(any(c.args[:2] == ("orchestration_ai_back task_id=%s waited_seconds=%s",
+                                           self.first) for c in warning.call_args_list))
+
+    def test_cancel_while_waiting_frees_the_turn_for_the_next_task(self):
+        with patch.object(self.orchestrator, "AI_RECHECK_SECONDS", 30), \
+             patch.object(self.orchestrator, "run_agent",
+                          side_effect=HumanReviewTests.fake_agent), \
+             patch.object(self.orchestrator.logger, "warning") as warning:
+            threads = [self.start(self.first), self.start(self.second)]
+            self.assertTrue(self.wait_until(lambda: self.first in self.orchestrator.ai_waits()))
+            self.health = {"status": "ready"}
+            started = time.monotonic()
+            response = self.client.post(f"/tasks/{self.first}/cancel")
+            self.assertEqual(response.status_code, 200)
+            for thread in threads:
+                thread.join(5)
+            self.assertLess(time.monotonic() - started, 5)
+
+        self.assertEqual(storage.get_task(self.first)["status"], "cancelled")
+        self.assertEqual(storage.get_task(self.second)["status"], "completed")
+        warning.assert_any_call("orchestration_skipped task_id=%s reason=left_queue", self.first)
+        self.assertEqual(self.orchestrator.ai_waits(), {})
+
+    def test_ready_provider_does_not_wait_or_log(self):
+        self.health = {"status": "ready"}
+        with patch.object(self.orchestrator, "run_agent",
+                          side_effect=HumanReviewTests.fake_agent), \
+             patch.object(self.orchestrator.logger, "warning") as warning:
+            self.start(self.first).join(5)
+        self.assertEqual(storage.get_task(self.first)["status"], "completed")
+        self.assertFalse(any(c.args and "waiting_ai" in c.args[0]
+                             for c in warning.call_args_list))
 
 
 class RootRouteTests(unittest.TestCase):
