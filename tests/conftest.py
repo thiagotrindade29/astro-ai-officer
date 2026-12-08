@@ -17,5 +17,5 @@ def _ai_provider_ready(monkeypatch):
     from app.core import orchestrator
 
     monkeypatch.setattr(orchestrator, "check_ai_provider",
-                        lambda force=False: {"provider": "test", "status": "ready",
+                        lambda force=False, model=None: {"provider": "test", "status": "ready",
                                              "model": None, "message": ""})

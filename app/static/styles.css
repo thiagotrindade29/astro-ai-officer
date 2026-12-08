@@ -1236,7 +1236,7 @@ tbody tr:hover {
 }
 .task-form {
   display:grid;
-  grid-template-columns:auto 1fr auto 2fr auto;
+  grid-template-columns:auto 1fr auto 2fr auto auto auto;
   align-items:center;
   gap:8px 10px;
   padding:14px 16px;
@@ -1246,7 +1246,20 @@ tbody tr:hover {
   color:var(--muted);
   font-size:10px
 }
-.task-form input,.task-form textarea {
+.task-model-field {
+  display:contents
+}
+.task-model-field[hidden] {
+  display:none
+}
+.task-edit-form .task-model-field label {
+  display:flex
+}
+.model-badge {
+  margin-left:6px;
+  text-transform:none
+}
+.task-form input,.task-form textarea,.task-form select {
   width:100%;
   background:#0f131b;
   color:var(--text);
@@ -1257,7 +1270,7 @@ tbody tr:hover {
   font-size:11px;
   resize:vertical
 }
-.task-form input:focus,.task-form textarea:focus,.task-action:focus-visible {
+.task-form input:focus,.task-form textarea:focus,.task-form select:focus,.task-action:focus-visible {
   outline:2px solid var(--purple);
   outline-offset:1px
 }

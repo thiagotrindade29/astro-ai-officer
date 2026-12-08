@@ -124,13 +124,32 @@ def sandbox_health_check():
 
 
 @router.get("/health/ai")
-def ai_health_check():
-    return check_ai_provider()
+def ai_health_check(model: str | None = Query(default=None, max_length=100)):
+    return check_ai_provider(model=(model or "").strip() or None)
 
 
-def _require_ai_ready():
-    """503 before touching the task when the AI provider cannot answer."""
-    health = check_ai_provider()
+def _validate_task_model(model):
+    """422 when a task asks for a model this office cannot run (S6-25)."""
+    if model is None:
+        return
+    health = check_ai_provider(model=model)
+    if health["provider"] != "ollama":
+        raise HTTPException(status_code=422, detail={
+            "code": "task_model_unsupported",
+            "message": f"A task model needs AI_PROVIDER=ollama (now {health['provider']}).",
+        })
+    if health["status"] == "model_missing":
+        raise HTTPException(status_code=422, detail={
+            "code": "model_not_installed",
+            "message": health["message"],
+            "models": health.get("models", []),
+        })
+
+
+def _require_ai_ready(task_id=None):
+    """503 before touching the task when the AI provider cannot answer its model."""
+    task = get_task(task_id) if task_id is not None else None
+    health = check_ai_provider(model=(task or {}).get("model"))
     if health["status"] in ("offline", "model_missing"):
         raise HTTPException(
             status_code=503,
@@ -171,9 +190,11 @@ def office_plan():
 
 @router.post("/tasks")
 def create_task(request: TaskRequest):
+    _validate_task_model(request.model)
     return create_task_in_office(
         title=request.title,
         description=request.description,
+        model=request.model,
     )
 
 
@@ -230,8 +251,12 @@ def task_details(task_id: int):
 @router.patch("/tasks/{task_id}")
 def edit_task_endpoint(task_id: int, request: TaskEditRequest):
     """Fix the title/description of a pending or failed task."""
+    extra = {}
+    if request.changes_model:
+        _validate_task_model(request.model)
+        extra["model"] = request.model
     try:
-        task = edit_task_in_office(task_id, request.title, request.description)
+        task = edit_task_in_office(task_id, request.title, request.description, **extra)
     except TaskNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error))
     except TaskNotEditableError as error:
@@ -348,7 +373,7 @@ def cancel_task_endpoint(task_id: int, request: TaskCancelRequest | None = None)
 @router.post("/tasks/{task_id}/retry")
 def retry_task_endpoint(task_id: int, background_tasks: BackgroundTasks):
     """Run a failed task again in the background; its history is kept."""
-    _require_ai_ready()
+    _require_ai_ready(task_id)
     try:
         task = retry_task_in_office(task_id)
     except TaskNotFoundError as error:
@@ -379,7 +404,7 @@ def retry_task_endpoint(task_id: int, background_tasks: BackgroundTasks):
 def orchestrate_task_endpoint(
     task_id: int, background_tasks: BackgroundTasks, background: bool = False
 ):
-    _require_ai_ready()
+    _require_ai_ready(task_id)
     try:
         if background:
             # Answer now; the run happens after the response (202 Accepted).

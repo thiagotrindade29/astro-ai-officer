@@ -245,7 +245,7 @@ function renderTasks(tasks) {
       : task.human_review
         ? `<span class="mini-status review-badge">Human review: ${escapeHtml(task.human_review)}</span>`
         : "";
-    return `<tr><td><span class="task-reference">#${escapeHtml(task.id)}</span></td><td><div class="task-cell"><strong>${escapeHtml(task.title)}</strong><small>${escapeHtml(task.description)}</small></div></td><td><span class="status-pill table-status ${statusClass(status)}"><i></i>${escapeHtml(status.replace("_", " "))}</span>${flag}</td><td><div class="task-actions">${taskActions(task)}</div></td></tr>`;
+    return `<tr><td><span class="task-reference">#${escapeHtml(task.id)}</span></td><td><div class="task-cell"><strong>${escapeHtml(task.title)}</strong><small>${escapeHtml(task.description)}</small></div></td><td><span class="status-pill table-status ${statusClass(status)}"><i></i>${escapeHtml(status.replace("_", " "))}</span>${modelBadge(task)}${flag}</td><td><div class="task-actions">${taskActions(task)}</div></td></tr>`;
   }).join("");
 }
 
@@ -374,7 +374,7 @@ function showEditForm(taskId) {
   if (!detailTask || detailTask.id !== taskId) return;
   const description = $("#task-detail-body .detail-description");
   if (!description || $("#task-edit-form")) return;
-  description.outerHTML = `<form class="task-form task-edit-form" id="task-edit-form" data-task="${escapeHtml(taskId)}"><label>Title<input name="title" required minlength="3" maxlength="200" value="${escapeHtml(detailTask.title)}"></label><label>Description<textarea name="description" required minlength="3" maxlength="5000" rows="4">${escapeHtml(detailTask.description)}</textarea></label><div class="task-actions"><button class="task-action" type="submit">Save</button><button class="task-action cancel" type="button" data-action="edit-cancel" data-task="${escapeHtml(taskId)}">Cancel</button></div></form>`;
+  description.outerHTML = `<form class="task-form task-edit-form" id="task-edit-form" data-task="${escapeHtml(taskId)}"><label>Title<input name="title" required minlength="3" maxlength="200" value="${escapeHtml(detailTask.title)}"></label><label>Description<textarea name="description" required minlength="3" maxlength="5000" rows="4">${escapeHtml(detailTask.description)}</textarea></label>${aiHealth?.provider === "ollama" ? `<span class="task-model-field"><label>Model<select name="model">${modelOptions(detailTask.model)}</select></label></span>` : ""}<div class="task-actions"><button class="task-action" type="submit">Save</button><button class="task-action cancel" type="button" data-action="edit-cancel" data-task="${escapeHtml(taskId)}">Cancel</button></div></form>`;
   $("#task-edit-form textarea").focus();
 }
 
@@ -431,6 +431,8 @@ async function saveTaskEdit(form) {
   const fields = {};
   if (title !== detailTask?.title) fields.title = title;
   if (description !== detailTask?.description) fields.description = description;
+  const model = form.elements.model;
+  if (model && model.value !== (detailTask?.model || "")) fields.model = model.value;
   if (!Object.keys(fields).length) {
     openTaskDetail(taskId);
     return;
@@ -483,7 +485,7 @@ async function openTaskDetail(taskId) {
     const planHtml = plan
       ? `<p class="detail-meta">Plan #${escapeHtml(plan.plan_id)} · ${escapeHtml(plan.status)} · ${(plan.execution_order || []).map(escapeHtml).join(" → ")}</p>`
       : '<p class="detail-meta">No plan yet.</p>';
-    $("#task-detail-body").innerHTML = `<p class="detail-description">${escapeHtml(task.description)}</p><p><span class="status-pill table-status ${statusClass(task.status)}"><i></i>${escapeHtml(String(task.status).replace("_", " "))}</span></p>${flag}${review}${actions}<h3>Plan</h3>${planHtml}<h3>Executions</h3>${renderExecutions(executions)}`;
+    $("#task-detail-body").innerHTML = `<p class="detail-description">${escapeHtml(task.description)}</p><p><span class="status-pill table-status ${statusClass(task.status)}"><i></i>${escapeHtml(String(task.status).replace("_", " "))}</span>${modelBadge(task)}</p>${flag}${review}${actions}<h3>Plan</h3>${planHtml}<h3>Executions</h3>${renderExecutions(executions)}`;
   } catch (error) {
     $("#task-detail-body").innerHTML = `<div class="inline-error">Task details are unavailable: ${escapeHtml(error.message)}</div>`;
   }
@@ -496,9 +498,37 @@ const AI_LABELS = {
   not_checked: (health) => `AI provider · ${health.provider}`,
 };
 
+let aiHealth = null;
+
+function modelBadge(task) {
+  return task.model ? `<span class="mini-status model-badge" title="Ollama model of this task">${escapeHtml(task.model)}</span>` : "";
+}
+
+// Options for a task's model: Default (OLLAMA_MODEL) plus the installed models (S6-25).
+function modelOptions(selected) {
+  const installed = aiHealth?.models || [];
+  const names = selected && !installed.includes(selected) ? [selected, ...installed] : installed;
+  const label = (name) => installed.includes(name) ? name : `${name} (not installed)`;
+  return [`<option value="">Default${aiHealth?.model ? ` (${escapeHtml(aiHealth.model)})` : ""}</option>`,
+    ...names.map((name) => `<option value="${escapeHtml(name)}"${name === selected ? " selected" : ""}>${escapeHtml(label(name))}</option>`)].join("");
+}
+
+function updateModelSelect() {
+  const select = $("#task-model");
+  $("#task-model-field").hidden = aiHealth?.provider !== "ollama";
+  if (document.activeElement === select) return;
+  const options = modelOptions(select.value || null);
+  if (select.dataset.options !== options) {
+    select.innerHTML = options;
+    select.dataset.options = options;
+  }
+}
+
 async function loadAiHealth() {
   try {
     const health = await healthApi.ai();
+    aiHealth = health;
+    updateModelSelect();
     const label = (AI_LABELS[health.status] || AI_LABELS.not_checked)(health);
     $("#ai-label").textContent = label;
     $("#ai-state").title = health.message || "";
@@ -606,8 +636,10 @@ $("#task-form").addEventListener("submit", async (event) => {
   const submit = $("#task-submit");
   submit.disabled = true;
   try {
-    const task = await tasksApi.create(title, description);
+    const model = $("#task-model").value;
+    const task = await tasksApi.create(title, description, model);
     event.target.reset();
+    $("#task-model").value = model; // keep the choice for the next task (A/B runs)
     showToast(`Task #${task.id} created. Use Orchestrate to run it.`);
     loadDashboard({ quiet: true });
   } catch (error) {

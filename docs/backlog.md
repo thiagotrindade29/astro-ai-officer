@@ -621,4 +621,32 @@ tarefa 49 rodou com o Ollama; as execuções #112 (engineer, pytest `passed`) e 
 duas linhas ("unknown (before S6-24)" na antiga), e o detalhe da #49 mostra o modelo em cada
 execução.
 
+### S6-25: modelo por tarefa
+Para comparar o `qwen2.5-coder:3b` com o `7b` (S6-24) hoje é preciso trocar `OLLAMA_MODEL` no
+`.env` e recriar o container. A tarefa deveria poder dizer qual modelo usar.
+
+Critérios de aceite:
+- `tasks` ganha `model` (migração automática). `POST /tasks` e `PATCH /tasks/{id}` aceitam
+  `model` (opcional; `""` ou `null` no PATCH volta para o padrão `OLLAMA_MODEL`).
+- Só com `AI_PROVIDER=ollama`: com outro provedor, `model` dá 422 `task_model_unsupported`. Se o
+  Ollama responde e o modelo não está instalado, 422 `model_not_installed` (com o `ollama pull`).
+  Com o Ollama fora do ar o modelo é aceito (a fila espera, como no S6-18).
+- Todas as execuções da tarefa (engenheiro, correções e QA) usam o modelo da tarefa, e ele fica
+  gravado em cada execução (S6-24).
+- `GET /health/ai` ganha `models` (modelos instalados) e aceita `?model=`; orquestrar, tentar de
+  novo e a espera da fila checam o modelo da tarefa, não só o padrão.
+- O painel mostra um seletor de modelo ao criar e ao editar (Default + instalados) e o modelo da
+  tarefa na lista e no detalhe.
+
+Resultado do teste real (08/12/2026): com `OLLAMA_MODEL=qwen2.5-coder:7b`, `/health/ai` listou
+os dois modelos instalados; `llama3:70b` deu 422 `model_not_installed` e `PATCH {}` deu 422. Pelo
+painel, a tarefa 50 foi criada com `qwen2.5-coder:3b` e orquestrada: a execução #114 (engenheiro,
+pytest `failed`), a correção #115 (pytest `passed`) e o QA #116 gravaram todas `ollama` /
+`qwen2.5-coder:3b`, e a tarefa ficou `completed`. A tabela Quality passou a mostrar o 3b (1 rodada,
+0% de primeira, 100% no fim, 3m 11s) ao lado do 7b. A tarefa 51 trocou de modelo pelo *Edit* do
+detalhe (log `task_edited fields=model`), voltou ao padrão com `"model": ""` e foi cancelada.
+Achado de passagem: o README tinha `logs<BEL>stro.log` (escape `` do S6-19); corrigido.
+Corrigida também uma corrida no `_wait_for_ai`: um aviso de cancelamento antigo podia encurtar a
+espera seguinte.
+
 ## Próximas (ideias)

@@ -101,7 +101,7 @@ class HumanReviewTests(unittest.TestCase):
         self.assertEqual(len(storage.get_task_plan_revisions(task_id)), 2)
 
     @staticmethod
-    def fake_agent(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+    def fake_agent(agent_id, task, task_id=None, plan_id=None, orchestration=False, model=None):
         return {"agent_id": agent_id, "agent_name": agent_id, "provider": "mock",
                 "model": "mock", "status": "completed", "response": f"out {agent_id}"}
 
@@ -254,7 +254,7 @@ class OrchestrationQueueTests(unittest.TestCase):
         active = []
         overlap = []
 
-        def slow_agent(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+        def slow_agent(agent_id, task, task_id=None, plan_id=None, orchestration=False, model=None):
             active.append(task_id)
             overlap.append(len(set(active)))
             if task_id == self.first:
@@ -354,7 +354,7 @@ class PersistentQueueTests(unittest.TestCase):
         never = self.task("Nunca enfileirada")
         order = []
 
-        def agent(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+        def agent(agent_id, task, task_id=None, plan_id=None, orchestration=False, model=None):
             if agent_id == "software_engineer":
                 order.append(task_id)
             return HumanReviewTests.fake_agent(agent_id, task)
@@ -777,7 +777,7 @@ class CancelQueuedTaskTests(unittest.TestCase):
         started = threading.Event()
         ran = []
 
-        def slow_agent(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+        def slow_agent(agent_id, task, task_id=None, plan_id=None, orchestration=False, model=None):
             if task_id == self.running:
                 started.set()
                 release.wait(10)
@@ -871,7 +871,7 @@ class QueueWaitsForAiTests(unittest.TestCase):
         self.health = {"status": "offline"}
         self.patches = [
             patch.object(orchestrator, "check_ai_provider",
-                         side_effect=lambda force=False: {"provider": "ollama", "model": "m",
+                         side_effect=lambda force=False, model=None: {"provider": "ollama", "model": "m",
                                                           "message": "", **self.health}),
             patch.object(orchestrator, "AI_RECHECK_SECONDS", 0.05),
             patch.object(orchestrator, "_save_and_test_code", return_value=None),
@@ -908,7 +908,7 @@ class QueueWaitsForAiTests(unittest.TestCase):
     def test_waits_while_offline_then_runs_in_order_when_back(self):
         ran = []
 
-        def agent(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+        def agent(agent_id, task, task_id=None, plan_id=None, orchestration=False, model=None):
             ran.append(task_id)
             return HumanReviewTests.fake_agent(agent_id, task)
 

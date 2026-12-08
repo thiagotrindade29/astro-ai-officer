@@ -230,7 +230,7 @@ class OrchestratorPlanningTests(unittest.TestCase):
         )
 
     def recording_runner(
-        self, agent_id, task, task_id=None, plan_id=None, orchestration=False
+        self, agent_id, task, task_id=None, plan_id=None, orchestration=False, model=None
     ):
         with self.call_lock:
             self.calls.append((agent_id, task, task_id, plan_id))
@@ -381,7 +381,7 @@ class OrchestratorPlanningTests(unittest.TestCase):
                 self.calls = []
                 task_id = self.create_pending_task("Implement the backend API")
                 answers = iter(["original code", "qa output"])
-                def run(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+                def run(agent_id, task, task_id=None, plan_id=None, orchestration=False, model=None):
                     self.calls.append(agent_id)
                     return {"agent_id": agent_id, "agent_name": agent_id,
                             "provider": "ollama", "model": "test", "status": "completed",
@@ -404,7 +404,7 @@ class OrchestratorPlanningTests(unittest.TestCase):
                 self.calls = []
                 task_id = self.create_pending_task("Implement the backend API")
                 answers = iter(["original code", "corrected code", "qa output"])
-                def run(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+                def run(agent_id, task, task_id=None, plan_id=None, orchestration=False, model=None):
                     self.calls.append((agent_id, task, orchestration))
                     return {"agent_id": agent_id, "agent_name": agent_id,
                             "provider": "ollama", "model": "test", "status": "completed",
@@ -489,7 +489,7 @@ class OrchestratorPlanningTests(unittest.TestCase):
         self.calls = []
         answers = iter([original, corrected, "QA output"])
 
-        def run(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+        def run(agent_id, task, task_id=None, plan_id=None, orchestration=False, model=None):
             self.calls.append((agent_id, task, orchestration))
             return {"agent_id": agent_id, "agent_name": agent_id,
                     "provider": "ollama", "model": "test", "status": "completed",
@@ -549,7 +549,7 @@ class OrchestratorPlanningTests(unittest.TestCase):
         task_id = self.create_pending_task("Implement the backend API")
         answers = iter(["original code", "corrected code", "qa output"])
 
-        def run(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+        def run(agent_id, task, task_id=None, plan_id=None, orchestration=False, model=None):
             self.calls.append((agent_id, task, orchestration))
             return {"agent_id": agent_id, "agent_name": agent_id,
                     "provider": "ollama", "model": "test", "status": "completed",
@@ -679,7 +679,7 @@ class OrchestratorPlanningTests(unittest.TestCase):
         task_id = self.create_pending_task("Implement the backend API")
         self.calls = []
 
-        def run(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+        def run(agent_id, task, task_id=None, plan_id=None, orchestration=False, model=None):
             self.calls.append(agent_id)
             if "Os testes pytest do seu código falharam" in task:
                 raise RuntimeError("provider down")
@@ -934,7 +934,7 @@ class OrchestratorPlanningTests(unittest.TestCase):
         task_id = self.create_pending_task("Implement the API")
         self.fail_agent = "software_engineer"
 
-        def provider_failure(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+        def provider_failure(agent_id, task, task_id=None, plan_id=None, orchestration=False, model=None):
             now = datetime.now(timezone.utc).isoformat()
             execution_id = storage.create_execution(
                 task_id, agent_id, task, now, plan_id=plan_id
@@ -959,7 +959,7 @@ class OrchestratorPlanningTests(unittest.TestCase):
     def test_timeout_logs_retry_recommendation_without_retrying_agent(self):
         task_id = self.create_pending_task("Implement the API")
 
-        def timeout(agent_id, task, task_id=None, plan_id=None, orchestration=False):
+        def timeout(agent_id, task, task_id=None, plan_id=None, orchestration=False, model=None):
             now = datetime.now(timezone.utc).isoformat()
             execution_id = storage.create_execution(
                 task_id, agent_id, task, now, plan_id=plan_id

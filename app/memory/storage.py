@@ -101,7 +101,7 @@ def initialize_database():
             row[1] for row in connection.execute("PRAGMA table_info(tasks)")
         }
         for column in ("needs_human_reason", "human_review", "human_review_note",
-                       "human_reviewed_at", "queued_at"):
+                       "human_reviewed_at", "queued_at", "model"):
             if column not in task_columns:
                 connection.execute(f"ALTER TABLE tasks ADD COLUMN {column} TEXT")
 
@@ -163,7 +163,7 @@ def initialize_database():
 # TASKS
 # --------------------------------------------------
 
-def create_task(title, description, created_at):
+def create_task(title, description, created_at, model=None):
     with get_connection() as connection:
         cursor = connection.execute("""
             INSERT INTO tasks (
@@ -171,10 +171,11 @@ def create_task(title, description, created_at):
                 description,
                 status,
                 created_at,
-                updated_at
+                updated_at,
+                model
             )
-            VALUES (?, ?, 'pending', ?, ?)
-        """, (title, description, created_at, created_at))
+            VALUES (?, ?, 'pending', ?, ?, ?)
+        """, (title, description, created_at, created_at, model))
 
         connection.commit()
 
@@ -745,8 +746,8 @@ def cancel_task(task_id, note, cancelled_at):
 
 
 def edit_task(task_id, fields, edited_at):
-    """Change title/description of a pending or failed task. True if done."""
-    allowed = {k: v for k, v in fields.items() if k in ("title", "description")}
+    """Change title/description/model of a pending or failed task. True if done."""
+    allowed = {k: v for k, v in fields.items() if k in ("title", "description", "model")}
     if not allowed:
         return False
     assignments = ", ".join(f"{name} = ?" for name in allowed)

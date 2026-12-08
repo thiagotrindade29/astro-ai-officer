@@ -101,6 +101,7 @@
               <input id="task-title" name="title" required minlength="3" maxlength="200" placeholder="Funcao soma">
               <label for="task-description">Description</label>
               <textarea id="task-description" name="description" required minlength="3" maxlength="5000" rows="2" placeholder="Implementar funcao soma(a,b) em Python"></textarea>
+              <span class="task-model-field" id="task-model-field" hidden><label for="task-model">Model</label><select id="task-model" name="model" aria-label="Ollama model for this task"><option value="">Default</option></select></span>
               <button class="refresh-button task-submit" id="task-submit" type="submit">Create task</button>
             </form>
             <div class="task-toolbar">

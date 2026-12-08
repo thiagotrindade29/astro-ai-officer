@@ -206,6 +206,7 @@ def _pytest_correction(task_id, plan_id, task, agent_input, result, sandbox_resu
             task_id=task_id,
             plan_id=plan_id,
             orchestration=False,
+            model=task.get("model"),
         )
         correction_id = _execution_id_for_result(task_id, correction)
         after = _save_and_test_code(task_id, correction["response"])
@@ -508,6 +509,7 @@ def _orchestrate_task(task_id):
                 task_id=task_id,
                 plan_id=plan["plan_id"],
                 orchestration=True,
+                model=current_task.get("model"),
             )
             if os.getenv("AI_PROVIDER", "mock").lower() == "ollama":
                 try:
@@ -532,6 +534,7 @@ def _orchestrate_task(task_id):
                                 task_id=task_id,
                                 plan_id=plan["plan_id"],
                                 orchestration=False,
+                                model=current_task.get("model"),
                             )
                             correction_id = _execution_id_for_result(task_id, correction)
                             after_codes = check_quality(
@@ -791,9 +794,11 @@ def ai_waits():
 def _wait_for_ai(task_id):
     """Hold the turn while the AI provider is down. Raises LeftQueueError if cancelled."""
     started = None
+    _ai_wake.clear()  # a wake meant for an earlier wait must not cut this one short
+    task = get_task(task_id)
     try:
         while True:
-            health = check_ai_provider(force=True)
+            health = check_ai_provider(force=True, model=(task or {}).get("model"))
             if health["status"] not in ("offline", "model_missing"):
                 break
             if started is None:
@@ -801,7 +806,7 @@ def _wait_for_ai(task_id):
                 logger.warning("orchestration_waiting_ai task_id=%s status=%s",
                                task_id, health["status"])
             with _queue:
-                _ai_waits[task_id] = {"status": health["status"],
+                _ai_waits[task_id] = {"status": health["status"], "model": health.get("model"),
                                       "since": started.isoformat()}
             _ai_wake.wait(AI_RECHECK_SECONDS)
             _ai_wake.clear()
@@ -926,13 +931,14 @@ def run_queued_orchestration(task_id):
         pass
 
 
-def create_task_in_office(title, description):
+def create_task_in_office(title, description, model=None):
     now = datetime.now(timezone.utc).isoformat()
 
     task_id = create_task(
         title=title,
         description=description,
-        created_at=now
+        created_at=now,
+        model=model,
     )
 
     return {
@@ -941,7 +947,8 @@ def create_task_in_office(title, description):
         "description": description,
         "status": "pending",
         "created_at": now,
-        "updated_at": now
+        "updated_at": now,
+        "model": model,
     }
 
 
@@ -1026,12 +1033,20 @@ class TaskNotEditableError(Exception):
         super().__init__(f"Task cannot be edited from status '{status}'")
 
 
-def edit_task_in_office(task_id, title=None, description=None):
-    """Edit title/description of a pending or failed task. Returns the task."""
+_KEEP = object()
+
+
+def edit_task_in_office(task_id, title=None, description=None, model=_KEEP):
+    """Edit title/description/model of a pending or failed task. Returns the task.
+
+    model=None goes back to the default model; leave it out to keep the current one.
+    """
     from app.memory.storage import edit_task
 
     fields = {k: v for k, v in (("title", title), ("description", description))
               if v is not None}
+    if model is not _KEEP:
+        fields["model"] = model
     if get_task(task_id) is None:
         raise TaskNotFoundError("Task not found")
     if not edit_task(task_id, fields, datetime.now(timezone.utc).isoformat()):

@@ -32,7 +32,10 @@ def run_agent(
     task_id: int | None = None,
     plan_id: int | None = None,
     orchestration: bool = False,
+    model: str | None = None,
 ):
+    """model: the task's own Ollama model (S6-25); None uses OLLAMA_MODEL."""
+    task_model = model
     try:
         agent = get_agent(agent_id)
     except Exception as error:
@@ -82,7 +85,7 @@ def run_agent(
     model = (
         os.getenv("OPENAI_MODEL", "gpt-5.5")
         if provider_name == "openai"
-        else os.getenv("OLLAMA_MODEL", "qwen2.5-coder:3b")
+        else task_model or os.getenv("OLLAMA_MODEL", "qwen2.5-coder:3b")
         if provider_name == "ollama"
         else "mock-v1"
     )

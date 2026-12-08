@@ -80,6 +80,11 @@ diz se o `astro-sandbox` está no ar. Sem ele a orquestração continua, mas sem
 12. **Editar**: botão *Edit* no detalhe (tarefas `pending`/`failed`) ou `PATCH /tasks/{id}` com
     `{"title": "...", "description": "..."}` (um ou os dois). Bom para corrigir uma descrição
     vaga antes do *Retry*; a próxima rodada já usa o texto novo.
+14. **Modelo por tarefa** (só Ollama): o seletor *Model* ao criar (ou no *Edit*) escolhe o modelo
+    daquela tarefa entre os instalados; *Default* usa `OLLAMA_MODEL`. Pela API, `"model"` no
+    `POST /tasks` ou no `PATCH /tasks/{id}` (`""` volta ao padrão). Modelo não instalado dá 422
+    `model_not_installed`; todas as execuções da tarefa usam e gravam esse modelo. Bom para
+    comparar o 3b com o 7b sem mexer no `.env` (veja Qualidade).
 13. **Relatório**: *Download report* no detalhe ou `GET /tasks/{id}/report` baixa `task_<id>.md`
     com descrição, plano, código final, pytest, parecer do QA e a tabela de execuções.
 
@@ -92,7 +97,7 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/tasks/$($t.id)/orches
 Invoke-RestMethod "http://127.0.0.1:8000/tasks/$($t.id)"
 Invoke-RestMethod "http://127.0.0.1:8000/tasks/$($t.id)/executions"
 docker compose logs --tail 300 | Select-String "sandbox_tests|sandbox_correction|quality_decision|orchestration_background"
-Select-String -Path logsstro.log -Pattern "task_cancelled|human_review|task_retry"   # sobrevive a rebuild
+Select-String -Path logs\astro.log -Pattern "task_cancelled|human_review|task_retry"   # sobrevive a rebuild
 ```
 
 Os logs do app também ficam em `logs/astro.log` (UTC; 5 MB por arquivo, até 5 antigos). O
@@ -103,7 +108,7 @@ Os logs do app também ficam em `logs/astro.log` (UTC; 5 MB por arquivo, até 5 
 O quadro *Quality · last 30 days* (ou `GET /dashboard/quality?days=30`) mostra, sobre as rodadas
 de orquestração do período: quantas passaram no pytest de primeira, quantas passaram no fim
 (com a correção automática), quantas rodadas terminaram `completed` e o tempo médio de uma
-rodada. Bom para comparar modelos (`OLLAMA_MODEL`) ou mudanças nas instruções dos agentes:
+rodada. Bom para comparar modelos (`OLLAMA_MODEL` ou o modelo por tarefa) ou mudanças nas instruções dos agentes:
 a tabela abaixo dos números (e `by_model` na API) separa as métricas por modelo. Cada execução
 guarda `provider` e `model`; rodadas anteriores a essa gravação aparecem como "unknown".
 
