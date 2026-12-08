@@ -511,4 +511,23 @@ previous_status=pending`. Depois de `docker compose up -d --force-recreate astro
 o `docker compose logs` tinha 0 linhas `task_cancelled`, e `logs/astro.log` continuava com a
 linha. `logs/*` já estava no `.gitignore`.
 
+### S6-20: backup automático do banco
+Todo o histórico (tarefas, planos, execuções, revisões humanas) fica num único
+`data/office.db`, sem cópia nenhuma. Um arquivo corrompido ou apagado por engano perde tudo.
+
+Critérios de aceite:
+- Ao subir e depois a cada hora, o app confere: se a cópia mais nova tem mais de 24 h (ou não há
+  cópia), grava `data/backups/office-AAAAMMDD-HHMMSS.db` (UTC) pela API de backup do SQLite,
+  consistente mesmo com o app gravando no banco.
+- Guarda as 7 mais novas (`ASTRO_DB_BACKUPS`; `0` desliga) e apaga as mais velhas.
+- Escrita atômica (`.partial` e depois o nome final); se falhar, log `db_backup_failed` e o app
+  segue normal.
+- Log `db_backup path=... size=... kept=... removed=...` (também no `logs/astro.log` do S6-19).
+- README explica como restaurar (parar o container, copiar a cópia por cima de `office.db`).
+
+Resultado do teste real (08/12/2026): ao reiniciar o app, `data/backups/office-20261208-143349.db`
+(360 KB) foi criado, com o log `db_backup ... kept=1 removed=0` em `logs/astro.log`. A cópia
+passou no `PRAGMA integrity_check` (`ok`) e tinha as mesmas 48 tarefas do banco (111
+execuções). Um segundo restart logo depois não criou outra cópia (menos de 24 h).
+
 ## Próximas (ideias)

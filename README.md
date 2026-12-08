@@ -94,6 +94,17 @@ Select-String -Path logsstro.log -Pattern "task_cancelled|human_review|task_ret
 Os logs do app também ficam em `logs/astro.log` (UTC; 5 MB por arquivo, até 5 antigos). O
 `docker compose logs` some quando o container é recriado (`up --build`); o arquivo fica.
 
+## Backup do banco
+
+Uma vez por dia (ao subir e depois conferindo a cada hora) o app copia `data/office.db` para
+`data/backups/office-AAAAMMDD-HHMMSS.db` (UTC) e guarda as 7 mais novas. Para restaurar:
+
+```powershell
+docker compose stop astro-office
+Copy-Item dataackups\office-20261208-143349.db data\office.db
+docker compose start astro-office
+```
+
 ## Variáveis de ambiente
 
 Veja `.env.example`. Principais:
@@ -108,6 +119,7 @@ Veja `.env.example`. Principais:
 | `OPENAI_API_KEY` / `OPENAI_MODEL` | — / `gpt-5.5` | Só com `AI_PROVIDER=openai` |
 | `ASTRO_SANDBOX_TESTS` | `false` (o Compose liga) | Envia o código Python ao sandbox |
 | `ASTRO_SANDBOX_WAIT_SECONDS` | `60` | Espera máxima pelo resultado do sandbox |
+| `ASTRO_DB_BACKUPS` | `7` | Quantas cópias diárias do banco guardar em `data/backups`; `0` desliga |
 | `ASTRO_LOG_DIR` | `logs` | Pasta do `astro.log`; vazio desliga o arquivo |
 | `ASTRO_BIND_ADDRESS` | `127.0.0.1` | Onde o Docker publica a porta 8000. O painel não tem login: `0.0.0.0` abre para toda a rede local |
 
@@ -135,6 +147,7 @@ python -m pytest -q
 | `orchestration_skipped` | Tarefa saiu da fila (cancelada) antes da vez; não roda |
 | `orchestration_waiting_ai` | Tarefa da vez segura a fila esperando o Ollama (status) |
 | `orchestration_ai_back` | Ollama voltou; a tarefa roda (segundos esperados) |
+| `db_backup` / `db_backup_failed` | Cópia diária do banco (arquivo, tamanho, quantas ficaram) |
 | `task_retry` | Tarefa `failed` voltou para a fila pelo *Retry* |
 | `human_review` | Revisão humana (approve/reopen) |
 | `orchestration_interrupted` | Ao subir, tarefas presas por reinício viraram `failed` (pode voltar a `pending` e rodar de novo) |

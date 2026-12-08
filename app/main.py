@@ -7,10 +7,12 @@ from fastapi.staticfiles import StaticFiles
 from app.api.routes import router
 from app.core.log_setup import configure_logging
 from app.core.orchestrator import recover_interrupted_tasks, resume_queued_orchestrations
+from app.memory.backup import start_backup_thread
 
 @asynccontextmanager
 async def lifespan(_app):
     configure_logging()
+    start_backup_thread()
     # Single process: nothing can be orchestrating yet, so in_progress is stale.
     recover_interrupted_tasks()
     resume_queued_orchestrations()
