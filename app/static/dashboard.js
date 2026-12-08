@@ -527,6 +527,27 @@ async function loadSandboxHealth() {
   $("#sandbox-dot").classList.toggle("problem", health.status === "offline");
 }
 
+function percent(rate) {
+  return rate == null ? "—" : `${Math.round(rate * 100)}%`;
+}
+
+async function loadQuality() {
+  try {
+    const quality = await dashboardApi.quality(30);
+    const pytest = quality.pytest;
+    $("#quality-first-try").textContent = percent(pytest.first_try_rate);
+    $("#quality-first-try-count").textContent = `${pytest.passed_first_try} of ${pytest.runs} runs with pytest`;
+    $("#quality-final").textContent = percent(pytest.final_pass_rate);
+    $("#quality-final-count").textContent = `+${pytest.passed_after_correction} fixed by correction · ${pytest.not_passed} not passed`;
+    $("#quality-success").textContent = percent(quality.success_rate);
+    $("#quality-success-count").textContent = `${quality.completed} completed · ${quality.failed} failed`;
+    $("#quality-duration").textContent = formatDuration(quality.average_run_seconds);
+    $("#quality-runs").textContent = `${quality.runs} runs in ${quality.days} days`;
+  } catch {
+    // keep the last values; the dashboard error banner already reports refresh problems
+  }
+}
+
 async function loadDashboard({ keepPage = true, quiet = false } = {}) {
   if (isRefreshing) return;
   isRefreshing = true;
@@ -542,6 +563,7 @@ async function loadDashboard({ keepPage = true, quiet = false } = {}) {
     await loadTasks();
     loadAiHealth();
     loadSandboxHealth();
+    loadQuality();
     $("#agents-error").classList.add("hidden");
     $("#activity-error").classList.add("hidden");
     $("#dashboard-error").classList.add("hidden");

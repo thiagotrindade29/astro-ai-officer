@@ -98,6 +98,13 @@ Select-String -Path logsstro.log -Pattern "task_cancelled|human_review|task_ret
 Os logs do app também ficam em `logs/astro.log` (UTC; 5 MB por arquivo, até 5 antigos). O
 `docker compose logs` some quando o container é recriado (`up --build`); o arquivo fica.
 
+## Qualidade
+
+O quadro *Quality · last 30 days* (ou `GET /dashboard/quality?days=30`) mostra, sobre as rodadas
+de orquestração do período: quantas passaram no pytest de primeira, quantas passaram no fim
+(com a correção automática), quantas rodadas terminaram `completed` e o tempo médio de uma
+rodada. Bom para comparar modelos (`OLLAMA_MODEL`) ou mudanças nas instruções dos agentes.
+
 ## Backup do banco
 
 Uma vez por dia (ao subir e depois conferindo a cada hora) o app copia `data/office.db` para

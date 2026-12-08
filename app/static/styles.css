@@ -1321,6 +1321,40 @@ tbody tr:hover {
   display:grid;
   gap:4px
 }
+.quality-panel {
+  margin-top:16px
+}
+.quality-grid {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:12px;
+  padding:4px 18px 18px
+}
+.quality-stat {
+  display:grid;
+  gap:3px;
+  padding:12px;
+  border:1px solid #242b38;
+  border-radius:8px;
+  background:#0f131b
+}
+.quality-stat strong {
+  font-size:22px;
+  color:#e8edf5
+}
+.quality-stat span {
+  font-size:11px;
+  color:#aab4c3
+}
+.quality-stat small {
+  font-size:10px;
+  color:#6f7a8c
+}
+@media (max-width:900px) {
+  .quality-grid {
+    grid-template-columns:repeat(2,minmax(0,1fr))
+  }
+}
 .task-detail.token-dialog {
   width:min(420px,94vw)
 }

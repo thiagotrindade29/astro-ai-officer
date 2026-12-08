@@ -28,6 +28,7 @@ from app.core.orchestrator import (
 from app.agents.errors import ExecutionFailure
 from app.providers.health import check_ai_provider
 from app.core.task_report import build_task_report
+from app.core.quality import get_quality
 from app.core.sandbox_tests import sandbox_health
 from app.core.dashboard import (
     get_dashboard_activity,
@@ -73,6 +74,11 @@ initialize_database()
 # --------------------------------------------------
 # DASHBOARD OBSERVABILITY
 # --------------------------------------------------
+
+@router.get("/dashboard/quality")
+def dashboard_quality(days: int = Query(default=30, ge=1, le=365)):
+    return get_quality(days=days)
+
 
 @router.get("/dashboard/overview")
 def dashboard_overview_endpoint():

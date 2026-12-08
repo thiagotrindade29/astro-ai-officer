@@ -95,6 +95,7 @@ export const healthApi = {
 };
 
 export const dashboardApi = {
+  quality: (days = 30) => getJson(`/dashboard/quality?days=${days}`),
   overview: () => getJson("/dashboard/overview"),
   agents: () => getJson("/dashboard/agents"),
   activity: (limit = 8, offset = 0) =>

@@ -1024,7 +1024,8 @@ class RootRouteTests(unittest.TestCase):
         page = self.client.get("/dashboard-ui/").text
         for marker in ('id="tasks"', 'id="task-form"', 'id="tasks-body"',
                        'id="task-filter"', 'value="needs_human"', 'id="tasks-next-page"',
-                       'id="task-detail"', 'id="task-detail-body"', 'id="task-search"'):
+                       'id="task-detail"', 'id="task-detail-body"', 'id="task-search"',
+                       'id="quality"', 'id="quality-first-try"'):
             self.assertIn(marker, page)
 
 

@@ -76,6 +76,16 @@
           </article>
         </section>
 
+        <section class="panel quality-panel" aria-label="Quality metrics" id="quality">
+          <div class="panel-heading"><div><h2>Quality · last 30 days</h2><p>Orchestration runs: pytest, corrections and run time</p></div><span class="panel-overline">QUALITY</span></div>
+          <div class="quality-grid">
+            <div class="quality-stat"><strong id="quality-first-try">—</strong><span>Pytest passed first try</span><small id="quality-first-try-count">—</small></div>
+            <div class="quality-stat"><strong id="quality-final">—</strong><span>Passed in the end (with correction)</span><small id="quality-final-count">—</small></div>
+            <div class="quality-stat"><strong id="quality-success">—</strong><span>Runs completed</span><small id="quality-success-count">—</small></div>
+            <div class="quality-stat"><strong id="quality-duration">—</strong><span>Average run</span><small id="quality-runs">—</small></div>
+          </div>
+        </section>
+
         <section class="section-block" id="agents">
           <div class="section-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span>TEAM STATUS</div><h2>Agents monitoring</h2><p>Registered agents and their latest observed activity.</p></div><span class="section-count" id="agent-section-count">— agents</span></div>
           <div class="agent-grid" id="agent-grid"><div class="agent-skeleton"></div><div class="agent-skeleton"></div><div class="agent-skeleton"></div></div>

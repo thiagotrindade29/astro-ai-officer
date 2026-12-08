@@ -577,4 +577,27 @@ connected"), e o "Download report" da #46 veio pelo `fetch` com o token. Depois 
 linha saiu do `.env`, o container foi recriado (de novo sem login) e o token foi apagado do
 navegador. A largura da janela foi corrigida (a regra `.task-detail` sobrescrevia).
 
+### S6-23: métricas de qualidade do escritório
+O painel conta tarefas por status, mas não responde o que importa para decidir modelo (3b × 7b)
+e instruções: quantas vezes o código passa no pytest de primeira, quanto a correção automática
+salva e quanto tempo leva uma rodada.
+
+Critérios de aceite:
+- `GET /dashboard/quality?days=30` (1 a 365) calcula sobre as rodadas de orquestração (revisões
+  de plano) criadas no período: `runs`, `completed`, `failed`, `success_rate`;
+  `pytest.runs` (rodadas com resultado do sandbox), `passed_first_try`,
+  `passed_after_correction`, `not_passed`, `first_try_rate`, `final_pass_rate`; e
+  `average_run_seconds` (início do primeiro agente ao fim do último, só rodadas `completed`).
+- Taxas em fração (0–1, 3 casas); `null` quando não há base (nada de divisão por zero).
+- O painel ganha o quadro "Quality · last 30 days" na visão geral: pytest de primeira, depois da
+  correção, sucesso das rodadas e tempo médio, com as contagens embaixo.
+- Protegido pelo token do S6-22 como as outras rotas de dados.
+
+Resultado do teste real (08/12/2026), dados reais dos últimos 30 dias: 42 rodadas (37
+`completed`, 5 `failed`, 88%). Das 21 com pytest, 16 passaram de primeira (76%), 1 passou depois
+da correção (a #46) e 4 não passaram: 81% no fim. Tempo médio de uma rodada: 3m 57s. O painel
+mostra os quatro números no quadro "Quality · last 30 days". O rótulo do segundo virou
+"Passed in the end (with correction)", porque o número é o total final e não só o que a
+correção salvou.
+
 ## Próximas (ideias)
