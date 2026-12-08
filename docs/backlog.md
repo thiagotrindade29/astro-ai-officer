@@ -363,4 +363,20 @@ as duas `completed` e com pytest passando. A #44 não rodou e não gerou `orches
 Observação: o navegador manteve o `dashboard.js` antigo em cache depois do restart; o servidor
 não manda `Cache-Control` nos arquivos do painel.
 
+### S6-13: painel sempre com a versão nova
+No teste do S6-12, depois de reiniciar o app o navegador continuou rodando o `dashboard.js`
+antigo do cache: o servidor não mandava `Cache-Control`, e o navegador decidia sozinho por
+quanto tempo reaproveitar o arquivo. Quem atualiza o app pode ficar com o painel velho sem saber.
+
+Critérios de aceite:
+- Todo arquivo de `/dashboard-ui/` (HTML, JS, CSS) vai com `Cache-Control: no-cache`: o
+  navegador pode guardar, mas pergunta ao servidor antes de usar.
+- Se o arquivo não mudou, o servidor responde `304` pelo `ETag` (sem mandar o arquivo de novo).
+- Teste real: mudar o JS e recarregar a página normalmente (sem Ctrl+Shift+R) já traz a mudança.
+
+Resultado do teste real (07/12/2026): `curl -I` mostra `cache-control: no-cache` e `etag`;
+com `If-None-Match` o servidor responde `304`. No navegador, a segunda carga sem mudança
+trafegou só cabeçalhos (300 bytes, corpo 0). Uma linha temporária no fim do `dashboard.js`
+apareceu na recarga normal seguinte (28 KB baixados); a linha foi removida depois do teste.
+
 ## Próximas (ideias)

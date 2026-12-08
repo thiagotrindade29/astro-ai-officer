@@ -22,10 +22,22 @@ app = FastAPI(
     version="0.1.0",
 )
 
+class DashboardFiles(StaticFiles):
+    """Panel files: browsers may keep them but must revalidate (ETag -> 304).
+
+    Without it a browser can reuse an old dashboard.js after an app update.
+    """
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 app.include_router(router)
 app.mount(
     "/dashboard-ui",
-    StaticFiles(directory=Path(__file__).parent / "static", html=True),
+    DashboardFiles(directory=Path(__file__).parent / "static", html=True),
     name="dashboard-ui",
 )
 

@@ -852,6 +852,19 @@ class RootRouteTests(unittest.TestCase):
             pass
         self.assertEqual(storage.get_task(stuck)["status"], "failed")
 
+    def test_dashboard_files_must_be_revalidated(self):
+        for path in ("/dashboard-ui/", "/dashboard-ui/dashboard.js",
+                     "/dashboard-ui/api.js", "/dashboard-ui/styles.css"):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers["cache-control"], "no-cache")
+                etag = response.headers["etag"]
+                again = self.client.get(path, headers={"If-None-Match": etag})
+                self.assertEqual(again.status_code, 304)
+                self.assertEqual(again.headers["cache-control"], "no-cache")
+                self.assertEqual(again.content, b"")
+
     def test_dashboard_page_has_tasks_section(self):
         page = self.client.get("/dashboard-ui/").text
         for marker in ('id="tasks"', 'id="task-form"', 'id="tasks-body"',
