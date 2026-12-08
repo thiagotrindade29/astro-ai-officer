@@ -89,6 +89,9 @@ diz se o `astro-sandbox` está no ar. Sem ele a orquestração continua, mas sem
     uma tarefa nova `pending` com o mesmo texto. `{"model": "..."}` escolhe o modelo da cópia;
     sem ele, a cópia herda o da original. A cópia mostra "Copy of #N" (`duplicated_from`). Para
     comparar modelos: rode a tarefa com um, duplique com o outro e veja a tabela Quality.
+    "Orchestrate the copy now" (marcado por padrão; pela API, `?orchestrate=true`) já coloca a
+    cópia na fila (202); se o Ollama não estiver pronto para o modelo da cópia, dá 503 e nenhuma
+    cópia é criada.
 16. **Comparar**: o detalhe de uma tarefa com cópias mostra *Compare* (ou
     `GET /tasks/{id}/compare`): a original e as cópias lado a lado, com modelo, status, pytest
     (de primeira → no fim) e tempo da última rodada. Clique numa linha para abrir a tarefa.

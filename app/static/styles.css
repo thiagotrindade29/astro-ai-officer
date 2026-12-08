@@ -1255,6 +1255,17 @@ tbody tr:hover {
 .task-edit-form .task-model-field label {
   display:flex
 }
+.task-edit-form .duplicate-run {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  color:var(--muted);
+  font-size:11px
+}
+.task-form .duplicate-run input {
+  width:auto;
+  margin:0
+}
 .compare-table table {
   width:100%;
   font-size:11px

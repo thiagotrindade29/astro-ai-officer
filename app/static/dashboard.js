@@ -405,7 +405,7 @@ function showDuplicateForm(taskId) {
   const model = aiHealth?.provider === "ollama"
     ? `<span class="task-model-field"><label>Model of the copy<select name="model">${modelOptions(detailTask.model)}</select></label></span>`
     : "";
-  actions.insertAdjacentHTML("afterend", `<form class="task-form task-edit-form" id="task-duplicate-form" data-task="${escapeHtml(taskId)}">${model}<div class="task-actions"><button class="task-action" type="submit">Create copy</button><button class="task-action cancel" type="button" data-action="edit-cancel" data-task="${escapeHtml(taskId)}">Cancel</button></div></form>`);
+  actions.insertAdjacentHTML("afterend", `<form class="task-form task-edit-form" id="task-duplicate-form" data-task="${escapeHtml(taskId)}">${model}<label class="duplicate-run"><input type="checkbox" name="orchestrate" checked> Orchestrate the copy now</label><div class="task-actions"><button class="task-action" type="submit">Create copy</button><button class="task-action cancel" type="button" data-action="edit-cancel" data-task="${escapeHtml(taskId)}">Cancel</button></div></form>`);
   $("#task-duplicate-form button[type=submit]").focus();
 }
 
@@ -414,8 +414,12 @@ async function duplicateTask(form) {
   const model = form.elements.model;
   form.querySelectorAll("button").forEach((button) => { button.disabled = true; });
   try {
-    const copy = await tasksApi.duplicate(taskId, model ? model.value : undefined);
-    showToast(`Task #${copy.id} created (copy of #${taskId}). Use Orchestrate to run it.`);
+    const run = form.elements.orchestrate.checked;
+    const copy = await tasksApi.duplicate(taskId, model ? model.value : undefined, run);
+    if (run) orchestrating.add(copy.id); // announced when it finishes, like Orchestrate
+    showToast(run
+      ? `Task #${copy.id} created (copy of #${taskId}) and queued (#${copy.queue_position}).`
+      : `Task #${copy.id} created (copy of #${taskId}). Use Orchestrate to run it.`);
     lastTasksSignature = "";
     loadDashboard({ quiet: true });
     openTaskDetail(copy.id);

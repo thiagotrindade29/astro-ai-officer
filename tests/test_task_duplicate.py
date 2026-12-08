@@ -90,3 +90,52 @@ def test_duplicate_of_a_running_task_is_allowed(client):
     assert response.status_code == 200
     assert response.json()["status"] == "pending"
     assert storage.get_task(original)["status"] == "in_progress"
+
+
+# --- S6-28: duplicate and orchestrate --------------------------------------
+
+def test_duplicate_and_orchestrate_queues_the_copy(client, routes):
+    from app.core.orchestrator import _leave_queue
+
+    original = storage.create_task("Funcao maior", "Maior da lista", NOW,
+                                   model="qwen2.5-coder:3b")
+    storage.update_task_status(original, "completed", NOW)
+    with patch.object(routes, "check_ai_provider", side_effect=fake_health()) as check, \
+         patch.object(routes, "run_queued_orchestration") as run:
+        response = client.post(f"/tasks/{original}/duplicate?orchestrate=true",
+                               json={"model": "qwen2.5-coder:7b"})
+    try:
+        assert response.status_code == 202
+        body = response.json()
+        assert (body["orchestration"], body["queue_position"]) == ("queued", 1)
+        assert (body["model"], body["duplicated_from"]) == ("qwen2.5-coder:7b", original)
+        run.assert_called_once_with(body["id"])
+        assert storage.get_task(body["id"])["queued_at"] is not None
+        assert check.call_args.kwargs["model"] == "qwen2.5-coder:7b"
+    finally:
+        _leave_queue(response.json()["id"])
+
+
+def test_duplicate_and_orchestrate_checks_the_inherited_model_first(client, routes):
+    original = storage.create_task("Funcao maior", "Maior da lista", NOW,
+                                   model="qwen2.5-coder:3b")
+    with patch.object(routes, "check_ai_provider",
+                      side_effect=fake_health(installed=("qwen2.5-coder:7b",))), \
+         patch.object(routes, "run_queued_orchestration") as run:
+        response = client.post(f"/tasks/{original}/duplicate?orchestrate=true")
+        missing = client.post("/tasks/999999/duplicate?orchestrate=true")
+    assert response.status_code == 503
+    detail = response.json()["detail"]
+    assert (detail["code"], detail["status"]) == ("ai_provider_unavailable", "model_missing")
+    assert missing.status_code == 404
+    run.assert_not_called()
+    assert len(storage.get_tasks()) == 1
+
+
+def test_duplicate_without_orchestrate_does_not_queue(client, routes):
+    original = storage.create_task("Funcao maior", "Maior da lista", NOW)
+    with patch.object(routes, "run_queued_orchestration") as run:
+        response = client.post(f"/tasks/{original}/duplicate?orchestrate=false")
+    assert response.status_code == 200
+    assert "orchestration" not in response.json()
+    run.assert_not_called()

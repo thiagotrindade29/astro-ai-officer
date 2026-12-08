@@ -692,4 +692,27 @@ tarefas: 50 com `qwen2.5-coder:3b`, pytest `failed` → `passed`, 191.8 s; 52 co
 *Compare* com as duas linhas (52 destacada, 50 marcada "original"); clicar na linha da 50 abriu o
 detalhe dela, agora com a 50 destacada.
 
+### S6-28: duplicar e já orquestrar
+Rodar a mesma tarefa com outro modelo (S6-26/S6-27) ainda pede três passos: *Duplicate*, abrir a
+cópia e *Orchestrate*. O comum é querer a cópia rodando logo.
+
+Critérios de aceite:
+- `POST /tasks/{id}/duplicate?orchestrate=true` cria a cópia e já a coloca na fila em segundo
+  plano: responde 202 com a cópia, `"orchestration": "queued"` e `queue_position`.
+- Antes de criar, confere se o Ollama está pronto para o modelo da cópia: se não, 503
+  `ai_provider_unavailable` e nenhuma cópia é criada (como o *Orchestrate*, S6-14/S6-25).
+- Sem `orchestrate` (ou `false`) nada muda: 200 e a cópia fica `pending`.
+- O formulário *Duplicate* ganha "Orchestrate the copy now" (marcado por padrão); o painel avisa
+  a posição na fila e, como no *Orchestrate*, avisa quando a cópia termina.
+
+Resultado do teste real (08/12/2026): no detalhe da 52 (7b), *Duplicate* com o 3b e "Orchestrate
+the copy now" marcado criou a 53 e já a colocou na fila: aviso "Task #53 created (copy of #52) and
+queued (#1)", detalhe da 53 aberto com o *Compare* mostrando 50, 52 e 53. Log
+`task_duplicated task_id=52 new_task_id=53` e, 3 minutos depois,
+`orchestration_background task_id=53 result=completed`. Desta vez o 3b passou de primeira
+(183.5 s): 50 (3b) failed → passed 191.8 s, 52 (7b) passed 181.9 s, 53 (3b) passed 183.5 s. O
+aviso de fim foi conferido com o pedido de duplicar interceptado no navegador (devolvendo a 53 já
+`completed`): o refresh seguinte mostrou "Task #53 completed.". Achado no teste: a caixa "Orchestrate
+the copy now" esticava na largura do formulário (regra `.task-edit-form label`); corrigido.
+
 ## Próximas (ideias)

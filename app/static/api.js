@@ -84,8 +84,9 @@ export const tasksApi = {
     sendJson("POST", "/tasks", model ? { title, description, model } : { title, description }),
   orchestrate: (taskId) => sendJson("POST", `/tasks/${taskId}/orchestrate?background=true`),
   edit: (taskId, fields) => sendJson("PATCH", `/tasks/${taskId}`, fields),
-  duplicate: (taskId, model) =>
-    sendJson("POST", `/tasks/${taskId}/duplicate`, model === undefined ? {} : { model }),
+  duplicate: (taskId, model, orchestrate = false) =>
+    sendJson("POST", `/tasks/${taskId}/duplicate${orchestrate ? "?orchestrate=true" : ""}`,
+      model === undefined ? {} : { model }),
   retry: (taskId) => sendJson("POST", `/tasks/${taskId}/retry`),
   cancel: (taskId, note) =>
     sendJson("POST", `/tasks/${taskId}/cancel`, note ? { note } : {}),

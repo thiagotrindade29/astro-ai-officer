@@ -151,7 +151,12 @@ def _validate_task_model(model):
 def _require_ai_ready(task_id=None):
     """503 before touching the task when the AI provider cannot answer its model."""
     task = get_task(task_id) if task_id is not None else None
-    health = check_ai_provider(model=(task or {}).get("model"))
+    _require_model_ready((task or {}).get("model"))
+
+
+def _require_model_ready(model):
+    """503 when the AI provider cannot answer this model (None: the default one)."""
+    health = check_ai_provider(model=model)
     if health["status"] in ("offline", "model_missing"):
         raise HTTPException(
             status_code=503,
@@ -274,16 +279,38 @@ def edit_task_endpoint(task_id: int, request: TaskEditRequest):
 
 
 @router.post("/tasks/{task_id}/duplicate")
-def duplicate_task_endpoint(task_id: int, request: TaskDuplicateRequest | None = None):
-    """New pending copy of a task (any status), e.g. to run it with another model."""
+def duplicate_task_endpoint(
+    task_id: int,
+    background_tasks: BackgroundTasks,
+    request: TaskDuplicateRequest | None = None,
+    orchestrate: bool = False,
+):
+    """New pending copy of a task (any status), e.g. to run it with another model.
+
+    orchestrate=true also queues the copy (202), after checking the AI can run its model.
+    """
     extra = {}
     if request is not None and request.changes_model:
         _validate_task_model(request.model)
         extra["model"] = request.model
+    if orchestrate:
+        original = get_task(task_id)
+        if original is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        _require_model_ready(extra.get("model", original.get("model")))
     try:
-        return duplicate_task_in_office(task_id, **extra)
+        copy = duplicate_task_in_office(task_id, **extra)
     except TaskNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error))
+    if not orchestrate:
+        return copy
+    try:
+        queued = queue_orchestration(copy["id"])
+    except (TaskNotFoundError, TaskNotEligibleError) as error:
+        raise HTTPException(status_code=409, detail={
+            "code": "task_not_eligible", "message": str(error), "task": copy})
+    background_tasks.add_task(run_queued_orchestration, copy["id"])
+    return JSONResponse(status_code=202, content={**queued, "orchestration": "queued"})
 
 
 @router.get("/tasks/{task_id}/compare")
