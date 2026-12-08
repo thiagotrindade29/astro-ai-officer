@@ -20,8 +20,10 @@ docker compose up -d --build
 - Painel: <http://127.0.0.1:8000/> (o navegador é levado para `/dashboard-ui/`)
 - Documentação da API: <http://127.0.0.1:8000/docs>
 
-Por padrão o painel só responde nesta máquina (não há login). Para abrir na rede local,
-veja `ASTRO_BIND_ADDRESS` abaixo.
+Por padrão o painel só responde nesta máquina e não pede login. Para abrir na rede local, use
+`ASTRO_BIND_ADDRESS=0.0.0.0` **junto com** `ASTRO_API_TOKEN` (veja abaixo): com o token, a API
+exige `Authorization: Bearer <token>` e o painel pede o token uma vez (fica guardado no navegador;
+"Forget token" apaga). Os arquivos do painel, `/health` e `/docs` continuam abertos.
 
 Dois containers sobem:
 
@@ -123,6 +125,7 @@ Veja `.env.example`. Principais:
 | `ASTRO_SANDBOX_WAIT_SECONDS` | `60` | Espera máxima pelo resultado do sandbox |
 | `ASTRO_DB_BACKUPS` | `7` | Quantas cópias diárias do banco guardar em `data/backups`; `0` desliga |
 | `ASTRO_LOG_DIR` | `logs` | Pasta do `astro.log`; vazio desliga o arquivo |
+| `ASTRO_API_TOKEN` | (vazio) | Token da API e do painel; vazio = sem login. Obrigatório na prática com `0.0.0.0` |
 | `ASTRO_BIND_ADDRESS` | `127.0.0.1` | Onde o Docker publica a porta 8000. O painel não tem login: `0.0.0.0` abre para toda a rede local |
 
 ## Testes
@@ -150,6 +153,7 @@ python -m pytest -q
 | `orchestration_waiting_ai` | Tarefa da vez segura a fila esperando o Ollama (status) |
 | `orchestration_ai_back` | Ollama voltou; a tarefa roda (segundos esperados) |
 | `db_backup` / `db_backup_failed` | Cópia diária do banco (arquivo, tamanho, quantas ficaram) |
+| `auth_rejected` | Pedido sem token ou com token errado (método, rota, IP; nunca o token) |
 | `task_retry` | Tarefa `failed` voltou para a fila pelo *Retry* |
 | `human_review` | Revisão humana (approve/reopen) |
 | `orchestration_interrupted` | Ao subir, tarefas presas por reinício viraram `failed` (pode voltar a `pending` e rodar de novo) |

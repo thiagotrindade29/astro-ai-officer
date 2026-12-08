@@ -1,19 +1,57 @@
-async function getJson(path) {
+const TOKEN_KEY = "astroApiToken";
+
+export function getToken() {
+  try {
+    return window.localStorage.getItem(TOKEN_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setToken(token) {
+  try {
+    if (token) window.localStorage.setItem(TOKEN_KEY, token);
+    else window.localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // storage blocked: the token lasts until the page reloads
+  }
+}
+
+function authHeaders(headers) {
+  const token = getToken();
+  return token ? { ...headers, Authorization: `Bearer ${token}` } : headers;
+}
+
+function checkAuth(response) {
+  if (response.status === 401) {
+    window.dispatchEvent(new CustomEvent("astro-auth-required", { detail: { hadToken: !!getToken() } }));
+  }
+}
+
+export async function fetchWithToken(path, options = {}) {
   const response = await fetch(path, {
-    headers: { Accept: "application/json" },
+    ...options,
+    headers: authHeaders(options.headers || {}),
     credentials: "same-origin",
   });
+  checkAuth(response);
+  return response;
+}
+
+async function getJson(path) {
+  const response = await fetchWithToken(path, { headers: { Accept: "application/json" } });
   if (!response.ok) {
-    throw new Error(`Request failed (${response.status})`);
+    const error = new Error(`Request failed (${response.status})`);
+    error.status = response.status;
+    throw error;
   }
   return response.json();
 }
 
 async function sendJson(method, path, body) {
-  const response = await fetch(path, {
+  const response = await fetchWithToken(path, {
     method,
     headers: { Accept: "application/json", "Content-Type": "application/json" },
-    credentials: "same-origin",
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   let data = null;

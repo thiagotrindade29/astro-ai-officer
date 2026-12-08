@@ -8,6 +8,7 @@ def _isolated_workspace(tmp_path, monkeypatch):
     monkeypatch.setenv("ASTRO_SANDBOX_RESULTS_DIR", str(tmp_path / "sandbox_results"))
     monkeypatch.delenv("ASTRO_SANDBOX_TESTS", raising=False)
     monkeypatch.setenv("ASTRO_LOG_DIR", "")  # no logs/astro.log from tests
+    monkeypatch.delenv("ASTRO_API_TOKEN", raising=False)  # test_auth sets its own
 
 
 @pytest.fixture(autouse=True)

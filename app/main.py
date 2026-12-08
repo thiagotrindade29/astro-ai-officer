@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from app.api.routes import router
+from app.core.auth import ApiTokenMiddleware
 from app.core.log_setup import configure_logging
 from app.core.orchestrator import recover_interrupted_tasks, resume_queued_orchestrations
 from app.memory.backup import start_backup_thread
@@ -38,6 +39,7 @@ class DashboardFiles(StaticFiles):
         return response
 
 
+app.add_middleware(ApiTokenMiddleware)
 app.include_router(router)
 app.mount(
     "/dashboard-ui",

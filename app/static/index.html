@@ -136,6 +136,14 @@
     <div class="task-detail-head"><h2 id="task-detail-title">Task</h2><button class="refresh-button" id="task-detail-close" type="button">Close</button></div>
     <div class="task-detail-body" id="task-detail-body"></div>
   </dialog>
+  <dialog class="task-detail token-dialog" id="token-dialog" aria-labelledby="token-dialog-title">
+    <form class="task-form token-form" id="token-form" method="dialog">
+      <h2 id="token-dialog-title">API token required</h2>
+      <p class="detail-meta" id="token-dialog-message">This office asks for a token (ASTRO_API_TOKEN). It stays in this browser.</p>
+      <label>Token<input id="token-input" name="token" type="password" autocomplete="off" required></label>
+      <div class="task-actions"><button class="task-action" type="submit">Save token</button><button class="task-action cancel" id="token-forget" type="button">Forget token</button></div>
+    </form>
+  </dialog>
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
   <script type="module" src="/dashboard-ui/dashboard.js"></script>
 </body>

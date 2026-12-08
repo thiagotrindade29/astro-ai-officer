@@ -550,4 +550,31 @@ Resultado do teste real (08/12/2026): `GET /tasks/46/report` deu 200, `text/mark
 evolução do pytest (#107 `1 failed` → #108 `1 passed`). No painel, Details da #46 mostra
 "Download report" apontando para o mesmo endereço.
 
+### S6-22: token opcional para a API e o painel
+Com `ASTRO_BIND_ADDRESS=0.0.0.0` (S6-05), qualquer pessoa na rede local pode criar, editar,
+cancelar e orquestrar tarefas: não há login. O aviso no `.env.example` não protege nada.
+
+Critérios de aceite:
+- `ASTRO_API_TOKEN` no `.env`: com ele, toda rota de dados (tarefas, agentes, execuções, painel
+  de dados, `/health/ai`, `/health/sandbox`) exige `Authorization: Bearer <token>`; sem ele ou
+  errado, 401 `auth_required`. Comparação em tempo constante.
+- Ficam abertos: os arquivos do painel (`/dashboard-ui/`, sem dados), `/`, `/health` e a
+  documentação (`/docs`, `/openapi.json`).
+- Sem `ASTRO_API_TOKEN` (padrão), nada muda.
+- Log `auth_rejected method=... path=... client=...` (nunca o token).
+- Painel: no primeiro 401, abre uma janela pedindo o token; ele fica guardado neste navegador
+  (`localStorage`) e vai em todas as chamadas. Token recusado: a janela volta com o aviso. Há um
+  botão para esquecer o token.
+- O "Download report" (S6-21) continua funcionando com token (baixa via `fetch`, sem token na URL).
+- `.env.example` e README: usar token sempre que abrir para a rede.
+
+Resultado do teste real (08/12/2026): um token de teste foi posto temporariamente no `.env` e o
+container recriado. `/tasks` respondeu 401 sem token, 401 com token errado e 200 com o certo;
+`/dashboard-ui/` e `/health` deram 200. As linhas `auth_rejected` foram para o
+`logs/astro.log` com o IP e sem o token. No painel, a janela "API token required" abriu sozinha;
+um token errado trouxe "The saved token was rejected"; o certo carregou os dados ("Office
+connected"), e o "Download report" da #46 veio pelo `fetch` com o token. Depois do teste, a
+linha saiu do `.env`, o container foi recriado (de novo sem login) e o token foi apagado do
+navegador. A largura da janela foi corrigida (a regra `.task-detail` sobrescrevia).
+
 ## Próximas (ideias)

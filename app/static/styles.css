@@ -1321,10 +1321,21 @@ tbody tr:hover {
   display:grid;
   gap:4px
 }
-a.task-action.report {
-  text-decoration:none;
-  display:inline-flex;
-  align-items:center
+.task-detail.token-dialog {
+  width:min(420px,94vw)
+}
+.task-form.token-form {
+  grid-template-columns:1fr;
+  padding:18px;
+  border-bottom:0
+}
+.token-form h2 {
+  margin:0;
+  font-size:15px
+}
+.token-form label {
+  display:grid;
+  gap:4px
 }
 .task-action.edit {
   color:var(--blue);

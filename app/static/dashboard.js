@@ -1,4 +1,4 @@
-import { dashboardApi, healthApi, tasksApi } from "./api.js";
+import { dashboardApi, fetchWithToken, healthApi, setToken, tasksApi } from "./api.js";
 import { matchesSearch } from "./task_search.js";
 
 const ACTIVITY_PAGE_SIZE = 8;
@@ -378,6 +378,52 @@ function showEditForm(taskId) {
   $("#task-edit-form textarea").focus();
 }
 
+async function downloadReport(taskId) {
+  // fetch (not a plain link) so the API token goes in the header, never in the URL.
+  try {
+    const response = await fetchWithToken(`/tasks/${taskId}/report`);
+    if (!response.ok) throw new Error(`Request failed (${response.status})`);
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `task_${taskId}.md`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    showToast(`Report failed: ${error.message}`);
+  }
+}
+
+let tokenDialogDismissed = false;
+
+function askForToken({ hadToken }) {
+  const dialog = $("#token-dialog");
+  // Closed with Esc: do not reopen on every 5 s refresh; the Refresh button asks again.
+  if (dialog.open || tokenDialogDismissed) return;
+  $("#token-dialog-message").textContent = hadToken
+    ? "The saved token was rejected. Enter the current ASTRO_API_TOKEN."
+    : "This office asks for a token (ASTRO_API_TOKEN). It stays in this browser.";
+  $("#token-input").value = "";
+  dialog.showModal();
+}
+
+window.addEventListener("astro-auth-required", (event) => askForToken(event.detail || {}));
+$("#token-dialog").addEventListener("cancel", () => { tokenDialogDismissed = true; });
+$("#refresh-button").addEventListener("click", () => { tokenDialogDismissed = false; });
+$("#token-form").addEventListener("submit", () => {
+  setToken($("#token-input").value.trim());
+  lastTasksSignature = "";
+  loadDashboard({ quiet: true });
+});
+$("#token-forget").addEventListener("click", () => {
+  setToken("");
+  $("#token-dialog").close();
+  showToast("Token forgotten in this browser.");
+  loadDashboard({ quiet: true });
+});
+
 async function saveTaskEdit(form) {
   const taskId = Number(form.dataset.task);
   const title = form.elements.title.value.trim();
@@ -431,7 +477,7 @@ async function openTaskDetail(taskId) {
     if (["pending", "failed"].includes(task.status)) {
       buttons.push(`<button class="task-action edit" type="button" data-action="edit" data-task="${id}">Edit</button>`);
     }
-    buttons.push(`<a class="task-action report" href="/tasks/${id}/report" download="task_${id}.md">Download report</a>`);
+    buttons.push(`<button class="task-action report" type="button" data-action="report" data-task="${id}">Download report</button>`);
     const actions = `<div class="task-actions detail-actions">${buttons.join("")}</div>`;
     detailTask = task;
     const planHtml = plan
@@ -555,6 +601,10 @@ function handleTaskAction(event) {
   }
   if (button.dataset.action === "edit") {
     showEditForm(taskId);
+    return;
+  }
+  if (button.dataset.action === "report") {
+    downloadReport(taskId);
     return;
   }
   button.disabled = true;
