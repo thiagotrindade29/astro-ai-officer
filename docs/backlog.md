@@ -645,7 +645,7 @@ pytest `failed`), a correção #115 (pytest `passed`) e o QA #116 gravaram todas
 `qwen2.5-coder:3b`, e a tarefa ficou `completed`. A tabela Quality passou a mostrar o 3b (1 rodada,
 0% de primeira, 100% no fim, 3m 11s) ao lado do 7b. A tarefa 51 trocou de modelo pelo *Edit* do
 detalhe (log `task_edited fields=model`), voltou ao padrão com `"model": ""` e foi cancelada.
-Achado de passagem: o README tinha `logs<BEL>stro.log` (escape `` do S6-19); corrigido.
+Achado de passagem: o README tinha `logs<BEL>stro.log` (escape `\a` do S6-19); corrigido.
 Corrigida também uma corrida no `_wait_for_ai`: um aviso de cancelamento antigo podia encurtar a
 espera seguinte.
 
