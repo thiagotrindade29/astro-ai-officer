@@ -5,10 +5,12 @@ from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from app.api.routes import router
+from app.core.log_setup import configure_logging
 from app.core.orchestrator import recover_interrupted_tasks, resume_queued_orchestrations
 
 @asynccontextmanager
 async def lifespan(_app):
+    configure_logging()
     # Single process: nothing can be orchestrating yet, so in_progress is stale.
     recover_interrupted_tasks()
     resume_queued_orchestrations()

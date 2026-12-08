@@ -7,6 +7,7 @@ def _isolated_workspace(tmp_path, monkeypatch):
     monkeypatch.setenv("ASTRO_WORKSPACE_DIR", str(tmp_path / "workspace"))
     monkeypatch.setenv("ASTRO_SANDBOX_RESULTS_DIR", str(tmp_path / "sandbox_results"))
     monkeypatch.delenv("ASTRO_SANDBOX_TESTS", raising=False)
+    monkeypatch.setenv("ASTRO_LOG_DIR", "")  # no logs/astro.log from tests
 
 
 @pytest.fixture(autouse=True)

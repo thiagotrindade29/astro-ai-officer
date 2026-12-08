@@ -487,4 +487,28 @@ tarefa ficou `pending` com `waiting_for_ai` e `queued_at`. Esse processo foi mor
 `completed`. A tela "Waiting for Ollama · 1m 11s" com Cancel foi conferida no painel com uma
 resposta simulada no navegador.
 
+### S6-19: logs de auditoria sobrevivem a rebuild
+Os logs do app (`task_cancelled`, `human_review`, `orchestration_*`, `sandbox_tests`...) iam só
+para o stdout do container: a pasta `logs/` (já montada como volume) estava vazia. Um
+`docker compose up --build` recria o container e apaga esse histórico, que é a única trilha de
+quem cancelou/aprovou o quê e de por que uma tarefa falhou.
+
+Critérios de aceite:
+- Ao subir, o app grava os logs do pacote `app` também em `logs/astro.log`, com data/hora UTC,
+  nível e módulo (`2026-12-08T13:41:39Z WARNING app.core.orchestrator task_cancelled ...`).
+- Rotação: 5 MB por arquivo, 5 arquivos antigos (`astro.log.1` ... `.5`), no máximo ~30 MB.
+- `docker compose logs` continua mostrando as mesmas linhas, agora com data/hora.
+- `ASTRO_LOG_DIR` muda a pasta; vazio desliga o arquivo (os testes usam isso).
+- Se a pasta não puder ser criada, o app sobe mesmo assim e avisa `log_file_unavailable`.
+- Configurar de novo (reinício do app no mesmo processo) não duplica linhas.
+- Teste real: depois de `docker compose up -d --force-recreate astro-office`, as linhas de
+  antes continuam em `logs/astro.log`.
+
+Resultado do teste real (08/12/2026): com o app reiniciado, o cancelamento de uma tarefa
+descartável (48) gerou a mesma linha nos dois lugares:
+`2026-12-08T14:31:19Z WARNING app.core.orchestrator task_cancelled task_id=48
+previous_status=pending`. Depois de `docker compose up -d --force-recreate astro-office`,
+o `docker compose logs` tinha 0 linhas `task_cancelled`, e `logs/astro.log` continuava com a
+linha. `logs/*` já estava no `.gitignore`.
+
 ## Próximas (ideias)

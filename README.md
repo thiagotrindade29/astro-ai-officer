@@ -88,7 +88,11 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/tasks/$($t.id)/orches
 Invoke-RestMethod "http://127.0.0.1:8000/tasks/$($t.id)"
 Invoke-RestMethod "http://127.0.0.1:8000/tasks/$($t.id)/executions"
 docker compose logs --tail 300 | Select-String "sandbox_tests|sandbox_correction|quality_decision|orchestration_background"
+Select-String -Path logsstro.log -Pattern "task_cancelled|human_review|task_retry"   # sobrevive a rebuild
 ```
+
+Os logs do app também ficam em `logs/astro.log` (UTC; 5 MB por arquivo, até 5 antigos). O
+`docker compose logs` some quando o container é recriado (`up --build`); o arquivo fica.
 
 ## Variáveis de ambiente
 
@@ -104,6 +108,7 @@ Veja `.env.example`. Principais:
 | `OPENAI_API_KEY` / `OPENAI_MODEL` | — / `gpt-5.5` | Só com `AI_PROVIDER=openai` |
 | `ASTRO_SANDBOX_TESTS` | `false` (o Compose liga) | Envia o código Python ao sandbox |
 | `ASTRO_SANDBOX_WAIT_SECONDS` | `60` | Espera máxima pelo resultado do sandbox |
+| `ASTRO_LOG_DIR` | `logs` | Pasta do `astro.log`; vazio desliga o arquivo |
 | `ASTRO_BIND_ADDRESS` | `127.0.0.1` | Onde o Docker publica a porta 8000. O painel não tem login: `0.0.0.0` abre para toda a rede local |
 
 ## Testes
