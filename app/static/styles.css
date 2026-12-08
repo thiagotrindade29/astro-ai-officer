@@ -1255,6 +1255,24 @@ tbody tr:hover {
 .task-edit-form .task-model-field label {
   display:flex
 }
+.compare-table table {
+  width:100%;
+  font-size:11px
+}
+.compare-table td,.compare-table th {
+  padding:6px 8px;
+  text-align:left
+}
+.compare-row {
+  cursor:pointer
+}
+.compare-row:hover td,.compare-row:focus-visible td {
+  background:#1a2030
+}
+.compare-row.current td {
+  background:#1d1830;
+  cursor:default
+}
 .model-badge {
   margin-left:6px;
   text-transform:none

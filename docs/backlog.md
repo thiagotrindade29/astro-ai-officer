@@ -672,4 +672,24 @@ passou no pytest de primeira (#117) e o QA (#118) fechou `completed`, as duas co
 tarefa: 3b precisou da correção (3m 12s), 7b passou de primeira (3m 02s). Quality: 7b com 2
 rodadas, 100% de primeira; 3b com 1, 0% de primeira e 100% no fim.
 
+### S6-27: comparar a tarefa com as cópias
+Com o S6-26 a mesma tarefa roda com o 3b e o 7b, mas para comparar é preciso abrir cada uma. A
+tabela Quality mistura todas as tarefas; o A/B de uma tarefa só fica espalhado.
+
+Critérios de aceite:
+- `GET /tasks/{id}/compare` devolve a família da tarefa: a original (subindo por
+  `duplicated_from`) e todas as cópias (e cópias de cópias), em ordem de id. Para cada uma:
+  id, título, status, modelo da tarefa e a última rodada (modelo que rodou, status, pytest de
+  primeira, pytest no fim, segundos) e o número de rodadas. 404 se a tarefa não existe.
+- Tarefa sem rodada aparece com `last_run: null`; uma tarefa sem cópias devolve só ela.
+- O detalhe da tarefa ganha a seção *Compare* quando a família tem mais de uma tarefa: uma
+  tabela com tarefa, modelo, status, pytest (primeira → fim) e tempo, a tarefa aberta
+  destacada; clicar numa linha abre aquela tarefa.
+
+Resultado do teste real (08/12/2026): `GET /tasks/52/compare` devolveu `root_id` 50 e as duas
+tarefas: 50 com `qwen2.5-coder:3b`, pytest `failed` → `passed`, 191.8 s; 52 com
+`qwen2.5-coder:7b`, `passed` de primeira, 181.9 s. No painel, o detalhe da 52 mostrou a seção
+*Compare* com as duas linhas (52 destacada, 50 marcada "original"); clicar na linha da 50 abriu o
+detalhe dela, agora com a 50 destacada.
+
 ## Próximas (ideias)

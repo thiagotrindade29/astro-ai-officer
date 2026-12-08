@@ -29,7 +29,7 @@ from app.core.orchestrator import (
 from app.agents.errors import ExecutionFailure
 from app.providers.health import check_ai_provider
 from app.core.task_report import build_task_report
-from app.core.quality import get_quality
+from app.core.quality import compare_task_family, get_quality
 from app.core.sandbox_tests import sandbox_health
 from app.core.dashboard import (
     get_dashboard_activity,
@@ -284,6 +284,15 @@ def duplicate_task_endpoint(task_id: int, request: TaskDuplicateRequest | None =
         return duplicate_task_in_office(task_id, **extra)
     except TaskNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error))
+
+
+@router.get("/tasks/{task_id}/compare")
+def compare_task_endpoint(task_id: int):
+    """The task, its original and its copies side by side, each with its latest run."""
+    family = compare_task_family(task_id)
+    if family is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return family
 
 
 @router.get("/tasks/{task_id}/report")

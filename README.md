@@ -89,6 +89,9 @@ diz se o `astro-sandbox` está no ar. Sem ele a orquestração continua, mas sem
     uma tarefa nova `pending` com o mesmo texto. `{"model": "..."}` escolhe o modelo da cópia;
     sem ele, a cópia herda o da original. A cópia mostra "Copy of #N" (`duplicated_from`). Para
     comparar modelos: rode a tarefa com um, duplique com o outro e veja a tabela Quality.
+16. **Comparar**: o detalhe de uma tarefa com cópias mostra *Compare* (ou
+    `GET /tasks/{id}/compare`): a original e as cópias lado a lado, com modelo, status, pytest
+    (de primeira → no fim) e tempo da última rodada. Clique numa linha para abrir a tarefa.
 13. **Relatório**: *Download report* no detalhe ou `GET /tasks/{id}/report` baixa `task_<id>.md`
     com descrição, plano, código final, pytest, parecer do QA e a tabela de execuções.
 

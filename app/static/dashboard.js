@@ -370,6 +370,25 @@ function renderExecutions(executions) {
 
 let detailTask = null;
 
+// S6-27: the task, its original and its copies side by side (latest run of each).
+function renderCompare(family, currentId) {
+  const tasks = family?.tasks || [];
+  if (tasks.length < 2) return "";
+  const pytest = (run) => {
+    if (!run?.pytest_first) return "—";
+    return run.pytest_first === run.pytest_final
+      ? escapeHtml(run.pytest_first)
+      : `${escapeHtml(run.pytest_first)} → ${escapeHtml(run.pytest_final)}`;
+  };
+  const rows = tasks.map((item) => {
+    const run = item.last_run;
+    const model = run?.model || item.model || "default";
+    const current = item.id === currentId;
+    return `<tr class="compare-row${current ? " current" : ""}" data-task="${escapeHtml(item.id)}" tabindex="0" title="Open task #${escapeHtml(item.id)}"><td>#${escapeHtml(item.id)}${item.duplicated_from ? "" : " <small>original</small>"}</td><td>${escapeHtml(model)}</td><td><span class="status-pill table-status ${statusClass(item.status)}"><i></i>${escapeHtml(String(item.status).replace("_", " "))}</span></td><td>${pytest(run)}</td><td>${escapeHtml(formatDuration(run?.seconds))}</td><td>${escapeHtml(item.runs)}</td></tr>`;
+  }).join("");
+  return `<h3>Compare</h3><div class="table-wrap compare-table"><table><thead><tr><th>Task</th><th>Model</th><th>Status</th><th>Pytest (first → end)</th><th>Last run</th><th>Runs</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
 function showEditForm(taskId) {
   if (!detailTask || detailTask.id !== taskId) return;
   const description = $("#task-detail-body .detail-description");
@@ -483,10 +502,11 @@ async function openTaskDetail(taskId) {
   $("#task-detail-body").innerHTML = '<div class="table-loading"><span class="spinner"></span>Loading task…</div>';
   if (!dialog.open) dialog.showModal();
   try {
-    const [task, plan, executions] = await Promise.all([
+    const [task, plan, executions, family] = await Promise.all([
       tasksApi.get(taskId),
       tasksApi.plan(taskId).catch(() => null),
       tasksApi.executions(taskId).catch(() => []),
+      tasksApi.compare(taskId).catch(() => null),
     ]);
     if (Number(dialog.dataset.task) !== taskId) return;
     $("#task-detail-title").textContent = `#${task.id} ${task.title}`;
@@ -514,7 +534,7 @@ async function openTaskDetail(taskId) {
     const planHtml = plan
       ? `<p class="detail-meta">Plan #${escapeHtml(plan.plan_id)} · ${escapeHtml(plan.status)} · ${(plan.execution_order || []).map(escapeHtml).join(" → ")}</p>`
       : '<p class="detail-meta">No plan yet.</p>';
-    $("#task-detail-body").innerHTML = `<p class="detail-description">${escapeHtml(task.description)}</p><p><span class="status-pill table-status ${statusClass(task.status)}"><i></i>${escapeHtml(String(task.status).replace("_", " "))}</span>${modelBadge(task)}</p>${task.duplicated_from ? `<p class="detail-meta">Copy of #${escapeHtml(task.duplicated_from)}</p>` : ""}${flag}${review}${actions}<h3>Plan</h3>${planHtml}<h3>Executions</h3>${renderExecutions(executions)}`;
+    $("#task-detail-body").innerHTML = `<p class="detail-description">${escapeHtml(task.description)}</p><p><span class="status-pill table-status ${statusClass(task.status)}"><i></i>${escapeHtml(String(task.status).replace("_", " "))}</span>${modelBadge(task)}</p>${task.duplicated_from ? `<p class="detail-meta">Copy of #${escapeHtml(task.duplicated_from)}</p>` : ""}${flag}${review}${actions}${renderCompare(family, task.id)}<h3>Plan</h3>${planHtml}<h3>Executions</h3>${renderExecutions(executions)}`;
   } catch (error) {
     $("#task-detail-body").innerHTML = `<div class="inline-error">Task details are unavailable: ${escapeHtml(error.message)}</div>`;
   }
@@ -709,6 +729,14 @@ function handleTaskAction(event) {
 }
 $("#tasks-body").addEventListener("click", handleTaskAction);
 $("#task-detail-body").addEventListener("click", handleTaskAction);
+function openCompareRow(event) {
+  const row = event.target.closest(".compare-row");
+  if (!row || row.classList.contains("current")) return;
+  if (event.type === "keydown" && event.key !== "Enter") return;
+  openTaskDetail(Number(row.dataset.task));
+}
+$("#task-detail-body").addEventListener("click", openCompareRow);
+$("#task-detail-body").addEventListener("keydown", openCompareRow);
 $("#task-detail-body").addEventListener("submit", (event) => {
   if (event.target.id === "task-duplicate-form") {
     event.preventDefault();
