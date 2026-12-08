@@ -36,6 +36,7 @@ from app.memory.storage import (
     get_executions,
     get_execution,
     get_task_plan,
+    get_running_progress,
 )
 
 from app.models.schemas import (
@@ -138,16 +139,29 @@ def create_task(request: TaskRequest):
     )
 
 
-def _with_queue_position(task, positions):
+def _with_queue_position(task, positions, progress=None):
     if task["id"] in positions:
-        return {**task, "queue_position": positions[task["id"]]}
+        task = {**task, "queue_position": positions[task["id"]]}
+    running = (progress or {}).get(task["id"])
+    if running and task.get("status") == "in_progress":
+        order = running.get("execution_order") or None
+        step = None
+        if order and running["agent_id"] in order:
+            step = order.index(running["agent_id"]) + 1
+        task = {**task, "progress": {
+            "agent_id": running["agent_id"],
+            "started_at": running["started_at"],
+            "step": step,
+            "total_steps": len(order) if order else None,
+        }}
     return task
 
 
 @router.get("/tasks")
 def list_tasks_endpoint():
     positions = queue_positions()
-    return [_with_queue_position(task, positions) for task in get_tasks()]
+    progress = get_running_progress()
+    return [_with_queue_position(task, positions, progress) for task in get_tasks()]
 
 
 @router.get("/tasks/{task_id}")
@@ -160,7 +174,7 @@ def task_details(task_id: int):
             detail="Task not found",
         )
 
-    return _with_queue_position(task, queue_positions())
+    return _with_queue_position(task, queue_positions(), get_running_progress())
 
 
 @router.get("/tasks/{task_id}/plan")

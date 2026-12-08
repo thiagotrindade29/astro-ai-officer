@@ -593,6 +593,56 @@ class RetryTaskTests(unittest.TestCase):
         self.assertEqual(self.client.post("/tasks/999999/retry").status_code, 404)
 
 
+class TaskProgressTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.original_db_path = storage.DB_PATH
+        storage.DB_PATH = Path(self.temp_dir.name) / "office.db"
+        storage.initialize_database()
+        routes = importlib.import_module("app.api.routes")
+        app = FastAPI()
+        app.include_router(routes.router)
+        self.client = TestClient(app)
+        self.now = datetime.now(timezone.utc).isoformat()
+
+    def tearDown(self):
+        storage.DB_PATH = self.original_db_path
+        self.temp_dir.cleanup()
+
+    def running_task(self, agent="software_engineer"):
+        task_id = storage.create_task("Implement the backend API", "Soma", self.now)
+        order = ["solution_designer", "software_engineer", "qa_engineer"]
+        storage.save_task_plan(task_id, "Objetivo", [{"agent_id": a} for a in order],
+                               order, "Plano", self.now)
+        storage.claim_task_and_start_plan(task_id, self.now)
+        plan_id = storage.get_task_plan(task_id)["plan_id"]
+        storage.create_execution(task_id, "solution_designer", "in", self.now, plan_id=plan_id)
+        storage.create_execution(task_id, agent, "in", self.now, plan_id=plan_id)
+        return task_id
+
+    def test_in_progress_task_shows_current_agent_step_and_start(self):
+        task_id = self.running_task()
+        expected = {"agent_id": "software_engineer", "started_at": self.now,
+                    "step": 2, "total_steps": 3}
+        self.assertEqual(self.client.get(f"/tasks/{task_id}").json()["progress"], expected)
+        listed = {t["id"]: t for t in self.client.get("/tasks").json()}
+        self.assertEqual(listed[task_id]["progress"], expected)
+
+    def test_progress_absent_for_other_tasks_and_stale_running_rows(self):
+        stale = self.running_task()
+        storage.update_task_status(stale, "failed", self.now)
+        pending = storage.create_task("Outra", "Nada", self.now)
+        for task_id in (stale, pending):
+            self.assertNotIn("progress", self.client.get(f"/tasks/{task_id}").json())
+        self.assertTrue(all("progress" not in t for t in self.client.get("/tasks").json()))
+
+    def test_agent_outside_plan_has_no_step(self):
+        task_id = self.running_task(agent="extra_agent")
+        progress = self.client.get(f"/tasks/{task_id}").json()["progress"]
+        self.assertEqual((progress["agent_id"], progress["step"], progress["total_steps"]),
+                         ("extra_agent", None, 3))
+
+
 class RootRouteTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)

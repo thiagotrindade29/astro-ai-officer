@@ -53,6 +53,18 @@ function formatDuration(seconds) {
   return `${minutes}m ${String(remainder).padStart(2, "0")}s`;
 }
 
+function elapsedSince(startedAt) {
+  const started = Date.parse(startedAt);
+  if (!Number.isFinite(started)) return "—";
+  return formatDuration(Math.max(0, Math.floor((Date.now() - started) / 1000)));
+}
+
+function tickProgress() {
+  document.querySelectorAll(".progress-elapsed").forEach((span) => {
+    span.textContent = elapsedSince(span.dataset.started);
+  });
+}
+
 function statusClass(status) {
   const known = ["completed", "failed", "running", "executing", "pending", "idle", "in_progress", "cancelled"];
   return known.includes(status) ? status.replace("_", "-") : "unknown";
@@ -152,6 +164,11 @@ function taskActions(task) {
   const id = escapeHtml(task.id);
   if (task.queue_position && task.status === "pending") {
     return `<span class="muted-value"><span class="spinner"></span> Queued · #${escapeHtml(task.queue_position)}</span>`;
+  }
+  if (task.status === "in_progress" && task.progress) {
+    const { agent_id: agent, step, total_steps: total, started_at: started } = task.progress;
+    const stepLabel = step && total ? ` (${escapeHtml(step)}/${escapeHtml(total)})` : "";
+    return `<span class="muted-value task-progress"><span class="spinner"></span> Orchestrating · ${escapeHtml(agent)}${stepLabel} · <span class="progress-elapsed" data-started="${escapeHtml(started)}">${escapeHtml(elapsedSince(started))}</span></span>`;
   }
   if (orchestrating.has(task.id) || task.status === "in_progress") {
     return '<span class="muted-value"><span class="spinner"></span> Orchestrating…</span>';
@@ -486,6 +503,7 @@ document.querySelectorAll(".nav-item").forEach((item) => {
 });
 
 loadDashboard({ quiet: true });
+window.setInterval(tickProgress, 1000);
 window.setInterval(() => {
   if (document.visibilityState === "visible") loadDashboard({ quiet: true });
 }, REFRESH_INTERVAL_MS);

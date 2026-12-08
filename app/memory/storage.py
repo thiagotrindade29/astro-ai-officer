@@ -310,6 +310,31 @@ def save_task_plan(
         return plan
 
 
+def get_running_progress():
+    """Latest running execution of each in_progress task, with its plan order.
+
+    Returns {task_id: {"agent_id", "started_at", "execution_order"}}; execution_order
+    is None without an active plan. Running rows left in other tasks are ignored.
+    """
+    with get_connection() as connection:
+        rows = connection.execute("""
+            SELECT execution.task_id, execution.agent_id, execution.started_at
+            FROM agent_executions AS execution
+            JOIN tasks ON tasks.id = execution.task_id
+            WHERE execution.status = 'running' AND tasks.status = 'in_progress'
+            ORDER BY execution.id
+        """).fetchall()
+        progress = {}
+        for row in rows:
+            progress[row["task_id"]] = {
+                "agent_id": row["agent_id"], "started_at": row["started_at"],
+            }
+        for task_id, item in progress.items():
+            plan = _get_active_task_plan(connection, task_id)
+            item["execution_order"] = (plan or {}).get("execution_order")
+        return progress
+
+
 def get_task_plan(task_id):
     with get_connection() as connection:
         return _get_active_task_plan(connection, task_id)

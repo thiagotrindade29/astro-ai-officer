@@ -302,4 +302,24 @@ botão Retry no painel; um clique deu o toast "orchestration queued" e a tarefa 
 In Progress. Logs `task_retry task_id=38` e `orchestration_background task_id=38
 result=completed`; pytest `1 passed`. A execução antiga (#88, failed) continua no histórico.
 
+### S6-10: progresso da orquestração no painel
+Com o 7b, uma orquestração leva ~5 min e o painel só mostra "Orchestrating…". Não dá para saber
+em que agente ela está nem há quanto tempo ele roda (e se parece travada).
+
+Critérios de aceite:
+- `GET /tasks` e `GET /tasks/{id}` trazem `progress` nas tarefas `in_progress` que têm um agente
+  rodando: `{"agent_id", "started_at", "step", "total_steps"}`. `step` é a posição do agente na
+  ordem do plano ativo (1, 2, ...); `total_steps` é o tamanho do plano. Sem plano, os dois ficam
+  `null`. Ausente nas outras tarefas.
+- Execuções `running` esquecidas em tarefas que não estão `in_progress` (ex.: reinício) não
+  aparecem como progresso.
+- O painel mostra "Orchestrating · software_engineer (2/3) · 1m 20s" e o tempo anda sozinho
+  a cada atualização; sem `progress`, continua "Orchestrating…".
+
+Resultado do teste real (07/12/2026, 7b): tarefa 40 em segundo plano. O painel mostrou
+"Orchestrating · software_engineer (1/2) · 32s", e 3 s depois o tempo era 35s.
+Sequência pela API: software_engineer 1/2 (21:11:16), sem agente entre 21:11:55 e 21:12:01
+(rodando o pytest; o painel volta para "Orchestrating…"), qa_engineer 2/2 (21:12:01),
+`completed` às 21:14:08. Pytest `3 passed`.
+
 ## Próximas (ideias)
