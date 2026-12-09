@@ -43,11 +43,53 @@ def projects_dir():
     return Path(os.getenv("ASTRO_PROJECTS_DIR", "projects"))
 
 
-def _context_budget():
+_DEFAULT_PROJECT_NUM_CTX = 32768
+_DEFAULT_PROJECT_MAX_TOKENS = 4096
+_DEFAULT_PROJECT_TIMEOUT = 3600
+_PROMPT_RESERVE_TOKENS = 2000  # instructions, task text, format rules
+CHARS_PER_TOKEN = 3
+
+
+def _positive_int(name, default):
     try:
-        return max(1000, int(os.getenv("ASTRO_PROJECT_CONTEXT_CHARS", _DEFAULT_CONTEXT_CHARS)))
+        value = int(os.getenv(name, default))
     except ValueError:
-        return _DEFAULT_CONTEXT_CHARS
+        return default
+    return value if value > 0 else default
+
+
+def project_limits():
+    """Ollama/OpenAI limits for the agents of a project task (S7-04).
+
+    The engineer repeats whole files, so it needs a larger answer and context than a
+    standalone function: ASTRO_PROJECT_NUM_CTX (32768) and ASTRO_PROJECT_MAX_TOKENS (4096).
+    """
+    return {
+        "num_ctx": _positive_int("ASTRO_PROJECT_NUM_CTX", _DEFAULT_PROJECT_NUM_CTX),
+        "max_tokens": _positive_int("ASTRO_PROJECT_MAX_TOKENS", _DEFAULT_PROJECT_MAX_TOKENS),
+        # A whole project read on CPU takes many minutes (measured: >10 min for ~8k tokens).
+        "timeout": _positive_int("ASTRO_PROJECT_TIMEOUT", _DEFAULT_PROJECT_TIMEOUT),
+    }
+
+
+def effective_model(task):
+    """The model a task runs with: its own, else ASTRO_PROJECT_MODEL for a project task,
+    else None (the provider's default)."""
+    task = task or {}
+    if task.get("model"):
+        return task["model"]
+    if task.get("project"):
+        return (os.getenv("ASTRO_PROJECT_MODEL") or "").strip() or None
+    return None
+
+
+def _context_budget():
+    """ASTRO_PROJECT_CONTEXT_CHARS, or what fits in the project num_ctx after the answer."""
+    if os.getenv("ASTRO_PROJECT_CONTEXT_CHARS"):
+        return max(1000, _positive_int("ASTRO_PROJECT_CONTEXT_CHARS", _DEFAULT_CONTEXT_CHARS))
+    limits = project_limits()
+    free_tokens = limits["num_ctx"] - limits["max_tokens"] - _PROMPT_RESERVE_TOKENS
+    return max(_DEFAULT_CONTEXT_CHARS // 4, free_tokens * CHARS_PER_TOKEN)
 
 
 def project_path(name):

@@ -24,7 +24,10 @@ from app.core.planner import create_execution_plan
 from app.core.code_artifacts import save_engineer_code
 from app.core.quality_checks import check_quality, issue_lines
 from app.core.sandbox_tests import run_sandbox_project_tests, run_sandbox_tests
-from app.core.projects import PROJECT_ANSWER_FORMAT, apply_project_changes, project_context
+from app.core.projects import (
+    PROJECT_ANSWER_FORMAT, apply_project_changes, effective_model, project_context,
+    project_limits, CHARS_PER_TOKEN,
+)
 from app.providers.health import check_ai_provider
 
 
@@ -108,6 +111,14 @@ def pytest_phases():
     """{task_id: started_at} for tasks waiting for the sandbox pytest now."""
     with _pytest_lock:
         return dict(_pytest_running)
+
+
+def _agent_options(task):
+    """model (and, for a project task, larger limits) for every agent call (S7-04)."""
+    options = {"model": effective_model(task)}
+    if task.get("project"):
+        options["limits"] = project_limits()
+    return options
 
 
 def _apply_project_answer(task_id, project, response):
@@ -269,7 +280,7 @@ def _pytest_correction(task_id, plan_id, task, agent_input, result, sandbox_resu
             task_id=task_id,
             plan_id=plan_id,
             orchestration=False,
-            model=task.get("model"),
+            **_agent_options(task),
         )
         correction_id = _execution_id_for_result(task_id, correction)
         after = (
@@ -462,8 +473,17 @@ def _project_section(task, agent_id):
         logger.warning("project_context_failed task_id=%s project=%s",
                        task.get("id"), task["project"])
         return None
-    logger.warning("project_context task_id=%s project=%s files=%s omitted=%s chars=%s",
-                   task.get("id"), task["project"], len(included), len(omitted), len(context))
+    limits = project_limits()
+    logger.warning(
+        "project_context task_id=%s project=%s files=%s omitted=%s chars=%s "
+        "tokens_estimate=%s num_ctx=%s max_tokens=%s model=%s",
+        task.get("id"), task["project"], len(included), len(omitted), len(context),
+        len(context) // CHARS_PER_TOKEN, limits["num_ctx"], limits["max_tokens"],
+        effective_model(task) or "default",
+    )
+    if omitted:
+        logger.warning("project_context_truncated task_id=%s project=%s omitted=%s",
+                       task.get("id"), task["project"], ",".join(omitted))
     return (f"{context}\n\n{PROJECT_ANSWER_FORMAT} "
             "Isto substitui a regra de um único bloco de código.")
 
@@ -601,7 +621,7 @@ def _orchestrate_task(task_id):
                 task_id=task_id,
                 plan_id=plan["plan_id"],
                 orchestration=True,
-                model=current_task.get("model"),
+                **_agent_options(current_task),
             )
             # The echo check compares against the task, not the project files
             # the engineer is expected to repeat in full (S7-01).
@@ -633,7 +653,7 @@ def _orchestrate_task(task_id):
                                 task_id=task_id,
                                 plan_id=plan["plan_id"],
                                 orchestration=False,
-                                model=current_task.get("model"),
+                                **_agent_options(current_task),
                             )
                             correction_id = _execution_id_for_result(task_id, correction)
                             after_codes = check_quality(
@@ -901,7 +921,7 @@ def _wait_for_ai(task_id):
     task = get_task(task_id)
     try:
         while True:
-            health = check_ai_provider(force=True, model=(task or {}).get("model"))
+            health = check_ai_provider(force=True, model=effective_model(task))
             if health["status"] not in ("offline", "model_missing"):
                 break
             if started is None:

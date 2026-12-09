@@ -159,7 +159,8 @@ def test_engineer_gets_the_project_and_its_answer_is_applied(db, project, tmp_pa
                                   "Status CRITICO em services.py", NOW, project="romaneios")
     inputs = {}
 
-    def agent(agent_id, task, task_id=None, plan_id=None, orchestration=False, model=None):
+    def agent(agent_id, task, task_id=None, plan_id=None, orchestration=False, model=None,
+              limits=None):
         inputs[agent_id] = task
         response = ANSWER if agent_id == "software_engineer" else f"out {agent_id}"
         return {"agent_id": agent_id, "agent_name": agent_id, "provider": "mock",

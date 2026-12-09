@@ -29,9 +29,16 @@ def generate_response(
     instructions: str,
     task: str,
     agent_id: str,
-    model: str
+    model: str,
+    limits: dict | None = None,
 ):
+    """limits: {"max_tokens"} for this call (S7-04); else OPENAI_MAX_TOKENS (1000)."""
     api_key = os.getenv("OPENAI_API_KEY")
+    try:
+        max_output_tokens = int((limits or {}).get("max_tokens")
+                                or os.getenv("OPENAI_MAX_TOKENS", "1000"))
+    except ValueError:
+        max_output_tokens = 1000
 
     if not api_key:
         raise ConfigurationFailure(
@@ -47,7 +54,7 @@ def generate_response(
             model=model,
             instructions=instructions,
             input=task,
-            max_output_tokens=1000
+            max_output_tokens=max_output_tokens
         )
     except _TIMEOUT_ERRORS as error:
         raise ProviderTimeoutFailure(

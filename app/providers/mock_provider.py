@@ -4,7 +4,8 @@ def generate_response(
     instructions: str,
     task: str,
     agent_id: str,
-    model: str
+    model: str,
+    limits: dict | None = None,
 ):
     """
     Simulated provider for development and testing.

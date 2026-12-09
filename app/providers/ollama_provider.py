@@ -39,8 +39,13 @@ def _settings():
     return base_url, model, timeout, max_tokens, num_ctx
 
 
-def generate_response(agent_name, instructions, task, agent_id, model):
+def generate_response(agent_name, instructions, task, agent_id, model, limits=None):
+    """limits: {"num_ctx", "max_tokens", "timeout"} overriding OLLAMA_* for this call (S7-04)."""
     base_url, configured_model, timeout, max_tokens, num_ctx = _settings()
+    if limits:
+        max_tokens = int(limits.get("max_tokens") or max_tokens)
+        num_ctx = int(limits.get("num_ctx") or num_ctx)
+        timeout = float(limits.get("timeout") or timeout)
     payload = json.dumps({
         "model": model or configured_model,
         "stream": False,

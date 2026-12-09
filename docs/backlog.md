@@ -819,9 +819,21 @@ astro-sandbox`) rodou com `--network none --read-only --cap-drop ALL`: suíte de
 openpyxl"; numa imagem com `pandas` → `passed` (2 passed em 1 s, dentro de 1 GB/1 CPU).
 Pendente: tarefa inteira com o Ollama no monitor de romaneios.
 
-### S7-04 (próxima): modelo e contexto para projeto
-- Modelo e limites por tarefa com projeto: 7b ou maior (ou `AI_PROVIDER=openai`),
-  `OLLAMA_MAX_TOKENS` e `OLLAMA_NUM_CTX` maiores, com `ASTRO_PROJECT_CONTEXT_CHARS` ajustado ao
-  contexto do modelo (aviso quando o contexto do projeto passar do `num_ctx`).
+### S7-04: modelo, contexto e tamanho da resposta para projeto
+Com os limites das tarefas soltas (contexto de 8192 tokens, resposta de 1200), um projeto de
+~1.300 linhas não cabe, e um arquivo inteiro na resposta é cortado (`done_reason=length` vira
+falha do provedor). Na OpenAI a resposta era fixa em 1000 tokens.
+
+Critérios de aceite:
+- Toda chamada de agente de uma tarefa com projeto (engenheiro, designer, QA e as correções) usa
+  `ASTRO_PROJECT_NUM_CTX` (32768), `ASTRO_PROJECT_MAX_TOKENS` (4096) e `ASTRO_PROJECT_TIMEOUT`
+  (3600 s) no lugar dos `OLLAMA_*`. Na OpenAI, `max_output_tokens` vem do limite de projeto ou de
+  `OPENAI_MAX_TOKENS` (1000). Tarefas sem projeto não mudam.
+- Modelo: o da tarefa; sem ele, `ASTRO_PROJECT_MODEL` na tarefa com projeto; sem ele,
+  `OLLAMA_MODEL`. A fila e o *Orchestrate* (503 `ai_provider_unavailable`) checam esse modelo.
+- `ASTRO_PROJECT_CONTEXT_CHARS` sem valor passa a ser calculado: `(NUM_CTX - MAX_TOKENS - 2000) ×
+  3` caracteres (80016 no padrão), para o projeto caber no contexto que o modelo recebe.
+- Log `project_context ... tokens_estimate=... num_ctx=... max_tokens=... model=...` e
+  `project_context_truncated ... omitted=...` quando algum arquivo ficou de fora.
 
 ## Próximas (ideias)

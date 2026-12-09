@@ -136,7 +136,8 @@ def _orchestrate(office, sandbox_results, engineer_answers):
                                   NOW, project="romaneios")
     prompts, answers, tested = [], iter(engineer_answers), []
 
-    def agent(agent_id, task, task_id=None, plan_id=None, orchestration=False, model=None):
+    def agent(agent_id, task, task_id=None, plan_id=None, orchestration=False, model=None,
+              limits=None):
         if agent_id == "software_engineer":
             prompts.append(task)
             response = next(answers)

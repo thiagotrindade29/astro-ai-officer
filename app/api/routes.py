@@ -32,7 +32,7 @@ from app.core.task_report import build_task_report, final_code
 from app.core.quality import compare_task_family, get_quality
 from app.memory.backup import backup_database, backup_status, describe
 from app.core.sandbox_tests import sandbox_health
-from app.core.projects import list_projects, project_path
+from app.core.projects import effective_model, list_projects, project_path
 from app.core.dashboard import (
     get_dashboard_activity,
     get_dashboard_agents,
@@ -181,7 +181,7 @@ def _validate_task_model(model):
 def _require_ai_ready(task_id=None):
     """503 before touching the task when the AI provider cannot answer its model."""
     task = get_task(task_id) if task_id is not None else None
-    _require_model_ready((task or {}).get("model"))
+    _require_model_ready(effective_model(task))
 
 
 def _require_model_ready(model):
@@ -338,7 +338,7 @@ def duplicate_task_endpoint(
         original = get_task(task_id)
         if original is None:
             raise HTTPException(status_code=404, detail="Task not found")
-        _require_model_ready(extra.get("model", original.get("model")))
+        _require_model_ready(effective_model({**original, **extra}))
     try:
         copy = duplicate_task_in_office(task_id, **extra)
     except TaskNotFoundError as error:

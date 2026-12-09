@@ -127,7 +127,8 @@ $t = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/tasks -ContentTyp
 ```
 
 O engenheiro recebe os arquivos do projeto (os citados na tarefa primeiro, até
-`ASTRO_PROJECT_CONTEXT_CHARS`) e responde com `### FILE: caminho` + o arquivo completo. O Astro
+`ASTRO_PROJECT_CONTEXT_CHARS`, ~80 mil caracteres com os limites de projeto: contexto de 32k
+tokens, resposta de 4096 e `ASTRO_PROJECT_MODEL`) e responde com `### FILE: caminho` + o arquivo completo. O Astro
 aplica numa cópia, `workspace/task_<id>/project/`, e grava `workspace/task_<id>/project.diff`; o
 projeto original não muda. O sandbox roda a suíte do projeto (`pytest` na raiz da cópia) e, se
 falhar, o engenheiro tem uma rodada de correção (nova cópia `project_2`).
@@ -180,7 +181,11 @@ Veja `.env.example`. Principais:
 | `ASTRO_SANDBOX_TESTS` | `false` (o Compose liga) | Envia o código Python ao sandbox |
 | `ASTRO_SANDBOX_WAIT_SECONDS` | `60` | Espera máxima pelo resultado do sandbox |
 | `ASTRO_SANDBOX_PROJECT_WAIT_SECONDS` | `180` | Espera pela suíte de um projeto (no sandbox: `SANDBOX_PROJECT_TEST_TIMEOUT`, `120`) |
-| `ASTRO_PROJECTS_DIR` / `ASTRO_PROJECT_CONTEXT_CHARS` | `projects` / `16000` | Projetos existentes e quanto deles entra no contexto (~3 caracteres por token; suba com `OLLAMA_NUM_CTX`) |
+| `ASTRO_PROJECTS_DIR` | `projects` | Pasta dos projetos existentes |
+| `ASTRO_PROJECT_MODEL` | (vazio = `OLLAMA_MODEL`) | Modelo das tarefas com projeto que não escolheram um (ex.: `qwen2.5-coder:7b`) |
+| `ASTRO_PROJECT_NUM_CTX` / `ASTRO_PROJECT_MAX_TOKENS` / `ASTRO_PROJECT_TIMEOUT` | `32768` / `4096` / `3600` | Limites das chamadas de uma tarefa com projeto (no lugar dos `OLLAMA_*`; `MAX_TOKENS` vale também para a OpenAI) |
+| `ASTRO_PROJECT_CONTEXT_CHARS` | (calculado) | Quanto do projeto entra no contexto; sem valor: `(NUM_CTX - MAX_TOKENS - 2000) × 3` = 80016 caracteres |
+| `OPENAI_MAX_TOKENS` | `1000` | Tamanho máximo da resposta da OpenAI nas tarefas sem projeto |
 | `ASTRO_DB_BACKUPS` | `7` | Quantas cópias diárias do banco guardar em `data/backups`; `0` desliga |
 | `ASTRO_LOG_DIR` | `logs` | Pasta do `astro.log`; vazio desliga o arquivo |
 | `ASTRO_API_TOKEN` | (vazio) | Token da API e do painel; vazio = sem login. Obrigatório na prática com `0.0.0.0` |

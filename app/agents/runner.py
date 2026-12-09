@@ -33,8 +33,13 @@ def run_agent(
     plan_id: int | None = None,
     orchestration: bool = False,
     model: str | None = None,
+    limits: dict | None = None,
 ):
-    """model: the task's own Ollama model (S6-25); None uses OLLAMA_MODEL."""
+    """model: the task's own Ollama model (S6-25); None uses OLLAMA_MODEL.
+
+    limits: {"num_ctx", "max_tokens"} for this call (S7-04, project tasks); None keeps
+    the provider's settings.
+    """
     task_model = model
     try:
         agent = get_agent(agent_id)
@@ -123,7 +128,8 @@ def run_agent(
             instructions=instructions,
             task=task,
             agent_id=agent_id,
-            model=model
+            model=model,
+            **({"limits": limits} if limits else {}),
         )
     except Exception as error:
         if isinstance(error, ExecutionFailure):
