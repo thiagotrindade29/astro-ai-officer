@@ -24,7 +24,8 @@ from app.core import ai_budget
 BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
 # Only free models: when OpenRouter falls back to a paid model, the call is billed.
-DEFAULT_FALLBACKS = ("nvidia/nemotron-3.5-super-vl:free", "openrouter/free")
+# Not openrouter/free: it may pick a tiny model (seen: a 1.7B one) that writes poor code.
+DEFAULT_FALLBACKS = ("nvidia/nemotron-3.5-super-vl:free",)
 # Shown in OpenRouter's activity page; says nothing about the user.
 APP_HEADERS = {"X-Title": "Astro AI Officer"}
 
