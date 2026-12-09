@@ -906,4 +906,26 @@ denied". Pela documentação de erros, falta ativar o Model Studio na conta prin
 sub-workspace da chave (`sk-ws-`) a permissão de chamar os modelos ("Model calling
 authorization"). Pendente até isso ser liberado no console.
 
+### S7-08: OpenRouter (grátis agora, pago depois)
+Sem cliente ainda, uma API paga não se sustenta. O OpenRouter dá uma chave para muitos modelos,
+alguns grátis (`:free`: 20 por minuto, 50 por dia, ou 1000 por dia depois de comprar US$ 10 de
+créditos uma vez). Quando houver cliente, a mesma chave usa um modelo pago melhor, trocando só
+`OPENROUTER_MODEL`. Comparado com outras opções grátis (Google AI Studio, Groq, Z.ai), é o único
+que serve aos dois momentos sem mudar código. Graphify (mapa de código) e aiapi.world (revenda
+não oficial) foram descartados.
+
+Critérios de aceite:
+- `openrouter` vale em `AI_PROVIDER` e em `ASTRO_PROJECT_PROVIDER`: API compatível com a OpenAI
+  em `https://openrouter.ai/api/v1`, com `OPENROUTER_API_KEY` e `OPENROUTER_MODEL` (padrão
+  `nvidia/nemotron-3-ultra-550b-a55b:free`, contexto de 1 milhão); o modelo do Ollama da tarefa
+  é ignorado, e a tarefa ganha as checagens de qualidade e a correção por pytest.
+- `OPENROUTER_FALLBACKS` (padrão: só modelos grátis) vai no parâmetro `models`: se o primeiro
+  estiver lotado ou fora, o OpenRouter tenta o próximo na mesma chamada.
+- Cada chamada entra no `ai_usage.json` com o modelo que respondeu e o custo informado pelo
+  OpenRouter (zero nos grátis; sem custo informado num pago, o preço mais alto da tabela).
+  `ASTRO_AI_BUDGET_USD` bloqueia os pagos.
+- Limite de requisições (429) vira `ProviderUnavailableFailure`, com a mensagem dos limites grátis.
+
+Teste real: pendente (o `.env` ainda não tem `OPENROUTER_API_KEY`).
+
 ## Próximas (ideias)

@@ -139,7 +139,9 @@ Ollama, ponha no `.env` `ASTRO_PROJECT_PROVIDER=openai` e `OPENAI_API_KEY=...` e
 `docker compose up -d`. Para usar o Claude, ponha `ASTRO_PROJECT_PROVIDER=anthropic` e
 `ANTHROPIC_API_KEY=...` (opcional: `ANTHROPIC_MODEL=claude-sonnet-5-5`, mais barato) e rode
 `docker compose build astro-office; docker compose up -d`. O Claude lê até 1 milhão de tokens:
-suba `ASTRO_PROJECT_CONTEXT_CHARS` (ex.: `300000`) para o projeto entrar inteiro.
+suba `ASTRO_PROJECT_CONTEXT_CHARS` (ex.: `300000`) para o projeto entrar inteiro. Sem gastar
+nada: `ASTRO_PROJECT_PROVIDER=openrouter` e `OPENROUTER_API_KEY=...` usam um modelo grátis do
+OpenRouter (limite de 50 chamadas por dia; cada tarefa faz algumas).
 
 As dependências do projeto precisam estar na imagem do sandbox (ele não tem rede):
 
@@ -180,7 +182,7 @@ Veja `.env.example`. Principais:
 
 | Variável | Padrão | Uso |
 |---|---|---|
-| `AI_PROVIDER` | `mock` | `mock`, `ollama`, `openai`, `anthropic` ou `qwen` |
+| `AI_PROVIDER` | `mock` | `mock`, `ollama`, `openai`, `anthropic`, `qwen` ou `openrouter` |
 | `OLLAMA_URL` | `http://localhost:11434` | No Docker com Ollama no Windows: `http://host.docker.internal:11434` |
 | `OLLAMA_MODEL` | `qwen2.5-coder:3b` | Modelo do Ollama (um maior, como `qwen2.5-coder:7b`, erra menos testes; é mais lento) |
 | `OLLAMA_TIMEOUT` / `OLLAMA_MAX_TOKENS` / `OLLAMA_NUM_CTX` | `600` / `1200` / `8192` | Limites da chamada |
@@ -190,13 +192,15 @@ Veja `.env.example`. Principais:
 | `ANTHROPIC_EFFORT` / `ANTHROPIC_MAX_TOKENS` / `ANTHROPIC_TIMEOUT` | `high` / `16000` / `600` | Esforço de raciocínio (`low` a `max`); o raciocínio conta no limite de tokens (vale o maior entre este e o da tarefa) |
 | `QWEN_API_KEY` / `QWEN_MODEL` | — / `qwen3.7-plus` | Qwen pelo Alibaba Cloud Model Studio (API compatível com a OpenAI, `QWEN_BASE_URL` padrão em Singapura) |
 | `QWEN_MAX_TOKENS` / `QWEN_TIMEOUT` / `QWEN_THINKING` | `8192` / `600` / (padrão do modelo) | Limites da chamada; `QWEN_THINKING=true/false` liga ou desliga o raciocínio |
-| `ASTRO_AI_BUDGET_USD` | (vazio = sem teto) | Teto de gasto mensal das chamadas pagas (hoje: `qwen`). Aviso no log a partir de 80%; em 100% as chamadas falham com `PROVIDER_BUDGET_EXCEEDED`. Consumo em `GET /ai/usage` |
+| `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` | — / `nvidia/nemotron-3-ultra-550b-a55b:free` | OpenRouter: modelos grátis (`:free`, 50 chamadas/dia ou 1000 depois de US$ 10 em créditos) e, na mesma chave, pagos (ex.: `qwen/qwen3-coder`) |
+| `OPENROUTER_FALLBACKS` / `OPENROUTER_MAX_TOKENS` / `OPENROUTER_TIMEOUT` | `google/gemma-4-31b-it:free,openrouter/free` / `8192` / `600` | Modelos tentados na mesma chamada se o primeiro estiver lotado (`none` desliga); limites da chamada |
+| `ASTRO_AI_BUDGET_USD` | (vazio = sem teto) | Teto de gasto mensal das chamadas pagas (`qwen` e `openrouter`, com o custo informado pelo OpenRouter). Aviso no log a partir de 80%; em 100% as chamadas falham com `PROVIDER_BUDGET_EXCEEDED`. Consumo em `GET /ai/usage` |
 | `ANTHROPIC_FALLBACKS` | `true` | Se o modelo recusar, o servidor tenta outro na mesma chamada (Opus 5.5 e Sonnet 5.5) |
 | `ASTRO_SANDBOX_TESTS` | `false` (o Compose liga) | Envia o código Python ao sandbox |
 | `ASTRO_SANDBOX_WAIT_SECONDS` | `60` | Espera máxima pelo resultado do sandbox |
 | `ASTRO_SANDBOX_PROJECT_WAIT_SECONDS` | `180` | Espera pela suíte de um projeto (no sandbox: `SANDBOX_PROJECT_TEST_TIMEOUT`, `120`) |
 | `ASTRO_PROJECTS_DIR` | `projects` | Pasta dos projetos existentes |
-| `ASTRO_PROJECT_PROVIDER` | (vazio = `AI_PROVIDER`) | Provedor das tarefas com projeto (`openai`, `anthropic`, `qwen`, `ollama`, `mock`); as outras continuam no `AI_PROVIDER` |
+| `ASTRO_PROJECT_PROVIDER` | (vazio = `AI_PROVIDER`) | Provedor das tarefas com projeto (`openai`, `anthropic`, `qwen`, `openrouter`, `ollama`, `mock`); as outras continuam no `AI_PROVIDER` |
 | `ASTRO_PROJECT_MODEL` | (vazio = `OLLAMA_MODEL` / `OPENAI_MODEL` / `ANTHROPIC_MODEL`) | Modelo das tarefas com projeto (ex.: `qwen2.5-coder:7b`, `gpt-5.5` ou `claude-sonnet-5-5`). Na OpenAI e no Claude o modelo do Ollama escolhido na tarefa é ignorado |
 | `ASTRO_PROJECT_NUM_CTX` / `ASTRO_PROJECT_MAX_TOKENS` / `ASTRO_PROJECT_TIMEOUT` | `32768` / `4096` / `3600` | Limites das chamadas de uma tarefa com projeto (no lugar dos `OLLAMA_*`; `MAX_TOKENS` vale também para a OpenAI) |
 | `ASTRO_PROJECT_CONTEXT_CHARS` | (calculado) | Quanto do projeto entra no contexto; sem valor: `(NUM_CTX - MAX_TOKENS - 2000) × 3` = 80016 caracteres |

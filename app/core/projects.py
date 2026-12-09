@@ -72,9 +72,9 @@ def project_limits():
     }
 
 
-PROVIDERS = ("mock", "ollama", "openai", "anthropic", "qwen")
+PROVIDERS = ("mock", "ollama", "openai", "anthropic", "qwen", "openrouter")
 # Hosted providers: a task's own model is an Ollama name, meaningless to them.
-HOSTED_PROVIDERS = ("openai", "anthropic", "qwen")
+HOSTED_PROVIDERS = ("openai", "anthropic", "qwen", "openrouter")
 
 
 def project_provider():

@@ -98,10 +98,13 @@ def check():
         )
 
 
-def record(provider, model, input_tokens, output_tokens):
-    """Add one call to this month's total; returns the cost of the call in USD."""
-    input_price, output_price = price(model)
-    cost = (input_tokens * input_price + output_tokens * output_price) / 1_000_000
+def record(provider, model, input_tokens, output_tokens, cost=None):
+    """Add one call to this month's total; returns the cost of the call in USD.
+
+    cost: what the provider itself charged (OpenRouter reports it); None prices the tokens."""
+    if cost is None:
+        input_price, output_price = price(model)
+        cost = (input_tokens * input_price + output_tokens * output_price) / 1_000_000
     with _lock:
         data = _load()
         month = data.setdefault(_month(), {})
