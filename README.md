@@ -129,7 +129,17 @@ $t = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/tasks -ContentTyp
 O engenheiro recebe os arquivos do projeto (os citados na tarefa primeiro, até
 `ASTRO_PROJECT_CONTEXT_CHARS`) e responde com `### FILE: caminho` + o arquivo completo. O Astro
 aplica numa cópia, `workspace/task_<id>/project/`, e grava `workspace/task_<id>/project.diff`; o
-projeto original não muda. Ainda não roda o pytest do projeto (S7-03).
+projeto original não muda. O sandbox roda a suíte do projeto (`pytest` na raiz da cópia) e, se
+falhar, o engenheiro tem uma rodada de correção (nova cópia `project_2`).
+
+As dependências do projeto precisam estar na imagem do sandbox (ele não tem rede):
+
+```powershell
+Get-Content projects\romaneios\requirements.txt | Add-Content sandbox\requirements-projects.txt
+docker compose build astro-sandbox; docker compose up -d
+```
+
+Se faltar alguma, o pytest volta `error` com "dependências faltando no sandbox: ...".
 
 ## Qualidade
 
@@ -169,6 +179,7 @@ Veja `.env.example`. Principais:
 | `OPENAI_API_KEY` / `OPENAI_MODEL` | — / `gpt-5.5` | Só com `AI_PROVIDER=openai` |
 | `ASTRO_SANDBOX_TESTS` | `false` (o Compose liga) | Envia o código Python ao sandbox |
 | `ASTRO_SANDBOX_WAIT_SECONDS` | `60` | Espera máxima pelo resultado do sandbox |
+| `ASTRO_SANDBOX_PROJECT_WAIT_SECONDS` | `180` | Espera pela suíte de um projeto (no sandbox: `SANDBOX_PROJECT_TEST_TIMEOUT`, `120`) |
 | `ASTRO_PROJECTS_DIR` / `ASTRO_PROJECT_CONTEXT_CHARS` | `projects` / `16000` | Projetos existentes e quanto deles entra no contexto (~3 caracteres por token; suba com `OLLAMA_NUM_CTX`) |
 | `ASTRO_DB_BACKUPS` | `7` | Quantas cópias diárias do banco guardar em `data/backups`; `0` desliga |
 | `ASTRO_LOG_DIR` | `logs` | Pasta do `astro.log`; vazio desliga o arquivo |

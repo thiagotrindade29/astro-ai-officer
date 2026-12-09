@@ -27,8 +27,9 @@ services:
       - OFFICE_ENV=development
       - ASTRO_SANDBOX_TESTS=true
 
-  # Runs pytest on the engineer's code. Isolated: no network, no secrets (no env_file),
-  # read-only workspace, no Linux capabilities, CPU/memory/process limits.
+  # Runs pytest on the engineer's code and on project copies (S7-03). Isolated: no network,
+  # no secrets (no env_file), read-only workspace, no Linux capabilities, CPU/memory/process
+  # limits (sized for pandas-like suites; the project copy goes to /tmp).
   astro-sandbox:
     build: ./sandbox
     container_name: astro-sandbox
@@ -36,14 +37,14 @@ services:
     network_mode: none
     read_only: true
     tmpfs:
-      - /tmp:size=64m
+      - /tmp:size=256m
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: 256m
-    cpus: 0.5
-    pids_limit: 64
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 128
     volumes:
       - ./workspace:/workspace:ro
       - ./sandbox_results:/results

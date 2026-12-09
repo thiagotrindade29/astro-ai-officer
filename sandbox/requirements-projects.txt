@@ -1,0 +1,6 @@
+# Dependências dos projetos em projects/ que o sandbox precisa para rodar a suíte deles (S7-03).
+# Instaladas só no "docker compose build astro-sandbox" (com rede); o sandbox roda sem rede.
+# Copie aqui as linhas do requirements.txt de cada projeto, por exemplo:
+#   pandas
+#   openpyxl
+#   streamlit

@@ -1,0 +1,196 @@
+"""S7-03: the sandbox runs the project's own pytest suite on the changed copy."""
+
+import importlib.util
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+from app.core import sandbox_tests
+from app.memory import storage
+
+_RUNNER_PATH = Path(__file__).resolve().parents[1] / "sandbox" / "runner.py"
+_spec = importlib.util.spec_from_file_location("sandbox_runner_projects", _RUNNER_PATH)
+runner = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(runner)
+
+NOW = datetime.now(timezone.utc).isoformat()
+SERVICES_OK = "def status(dias):\n    return 'CRITICO' if dias > 2 else 'NORMAL'\n"
+SERVICES_BAD = "def status(dias):\n    return 'NORMAL'\n"
+SUITE = "from services import status\n\n\ndef test_critico():\n    assert status(3) == 'CRITICO'\n"
+
+
+def _project(root, services=SERVICES_OK, tests=SUITE, requirements=None):
+    (root / "tests").mkdir(parents=True)
+    (root / "services.py").write_text(services, encoding="utf-8")
+    if tests is not None:
+        (root / "tests" / "test_services.py").write_text(tests, encoding="utf-8")
+    if requirements is not None:
+        (root / "requirements.txt").write_text(requirements, encoding="utf-8")
+    return root
+
+
+@pytest.fixture
+def dirs(tmp_path):
+    workspace, results = tmp_path / "workspace", tmp_path / "results"
+    (workspace / "task_7").mkdir(parents=True)
+    results.mkdir()
+    return workspace, results
+
+
+def _request(dirs, payload):
+    workspace, results = dirs
+    request = results / "task_7.request"
+    request.write_text(json.dumps(payload), encoding="utf-8")
+    result = runner.handle_request(request, workspace, results, project_timeout=60)
+    assert not request.exists()
+    return result
+
+
+def test_runner_runs_the_project_suite_from_its_root(dirs):
+    _project(dirs[0] / "task_7" / "project_2")
+    result = _request(dirs, {"project": "project_2"})
+    assert result["status"] == "passed" and "1 passed" in result["summary"]
+    copy = dirs[0] / "task_7" / "project_2"
+    assert not (copy / ".pytest_cache").exists()
+    assert not (copy / "tests" / "__pycache__").exists()  # ran on a throwaway copy
+
+
+def test_runner_reports_failing_and_missing_suites(dirs):
+    _project(dirs[0] / "task_7" / "project", services=SERVICES_BAD)
+    failed = _request(dirs, {"project": "project"})
+    assert failed["status"] == "failed" and "1 failed" in failed["summary"]
+    assert "AssertionError" in failed["output"] or "assert" in failed["output"]
+
+    _project(dirs[0] / "task_7" / "project_3", tests=None)
+    assert _request(dirs, {"project": "project_3"})["status"] == "no_tests"
+
+
+def test_runner_reports_missing_dependencies_without_running(dirs):
+    _project(dirs[0] / "task_7" / "project", requirements=(
+        "# deps\npytest>=8\n-r outro.txt\n\npacote-que-nao-existe-astro==1.0  # x\n"
+        "outro_inexistente_astro[extra]>=2\n"))
+    result = _request(dirs, {"project": "project"})
+    assert result["status"] == "error" and result["output"] == ""
+    assert result["summary"].startswith(
+        "dependências faltando no sandbox: pacote-que-nao-existe-astro, outro_inexistente_astro")
+    assert "sandbox/requirements-projects.txt" in result["summary"]
+
+
+@pytest.mark.parametrize("name", ["../task_8/project", "projeto", "project_x", 7, ""])
+def test_runner_rejects_bad_project_names(dirs, name):
+    result = _request(dirs, {"project": name})
+    assert (result["status"], result["summary"]) == ("error", "pedido inválido")
+
+
+def test_runner_reports_missing_copy(dirs):
+    result = _request(dirs, {"project": "project_4"})
+    assert result["status"] == "error" and "não encontrada" in result["summary"]
+
+
+def test_astro_requests_project_tests_end_to_end(monkeypatch, tmp_path):
+    workspace = tmp_path / "workspace"
+    copy = _project(workspace / "task_7" / "project")
+    assert sandbox_tests.run_sandbox_project_tests(7, copy) is None  # sandbox off
+
+    monkeypatch.setenv("ASTRO_SANDBOX_TESTS", "true")
+    results = sandbox_tests._results_dir()
+    waited = []
+
+    def fake_wait(task_id, timeout=None):
+        waited.append(timeout)
+        assert json.loads((results / "task_7.request").read_text(encoding="utf-8")) == {
+            "project": "project"}
+        runner.handle_request(results / f"task_{task_id}.request", workspace, results)
+        return json.loads((results / f"task_{task_id}.json").read_text(encoding="utf-8"))
+
+    with mock.patch.object(sandbox_tests, "wait_for_result", fake_wait), \
+            mock.patch.object(sandbox_tests.logger, "warning") as warning:
+        result = sandbox_tests.run_sandbox_project_tests(7, copy)
+    assert result["status"] == "passed"
+    assert waited == [180]
+    assert warning.call_args.args[1:4] == (7, "project", "passed")
+
+
+# ---------------------------------------------------------------- orchestration
+
+def _answer(services):
+    return f"### FILE: services.py\n```python\n{services}```\n"
+
+
+@pytest.fixture
+def office(tmp_path, monkeypatch):
+    monkeypatch.setattr(storage, "DB_PATH", tmp_path / "office.db")
+    storage.initialize_database()
+    monkeypatch.setenv("ASTRO_PROJECTS_DIR", str(tmp_path / "projects"))
+    _project(tmp_path / "projects" / "romaneios", services=SERVICES_BAD)
+    return tmp_path
+
+
+def _orchestrate(office, sandbox_results, engineer_answers):
+    from app.core import orchestrator
+
+    task_id = storage.create_task("Implement the backend API", "Status CRITICO em services.py",
+                                  NOW, project="romaneios")
+    prompts, answers, tested = [], iter(engineer_answers), []
+
+    def agent(agent_id, task, task_id=None, plan_id=None, orchestration=False, model=None):
+        if agent_id == "software_engineer":
+            prompts.append(task)
+            response = next(answers)
+        else:
+            response = f"out {agent_id} (não executado)"
+        return {"agent_id": agent_id, "agent_name": agent_id, "provider": "ollama",
+                "model": model, "status": "completed", "response": response}
+
+    results = iter(sandbox_results)
+
+    def sandbox(task_id, project_dir):
+        tested.append(Path(project_dir).name)
+        return next(results)
+
+    env = {"AI_PROVIDER": "ollama", "OLLAMA_CORRECTION_ENABLED": "true"}
+    with mock.patch.dict("os.environ", env), \
+            mock.patch.object(orchestrator, "run_agent", side_effect=agent), \
+            mock.patch.object(orchestrator, "run_sandbox_project_tests", side_effect=sandbox):
+        result = orchestrator.orchestrate_task(task_id)
+    return task_id, result, prompts, tested
+
+
+def test_failing_project_suite_gets_a_project_correction(office):
+    failed = {"status": "failed", "summary": "1 failed", "output": "E   AssertionError: NORMAL"}
+    passed = {"status": "passed", "summary": "1 passed", "output": ""}
+    task_id, result, prompts, tested = _orchestrate(
+        office, [failed, passed], [_answer(SERVICES_BAD), _answer(SERVICES_OK)])
+
+    assert tested == ["project", "project_2"]
+    correction = prompts[1]
+    assert "A suíte pytest do projeto falhou com a sua mudança (1 failed)" in correction
+    assert "E   AssertionError: NORMAL" in correction
+    assert "Projeto existente: romaneios" in correction and "### FILE: caminho/relativo" in correction
+    assert "TODOS os arquivos que mudam" in correction
+    engineer = next(e for e in result["executions"] if e["agent_id"] == "software_engineer")
+    assert engineer["sandbox_tests"]["status"] == "passed"
+    assert "decision" not in result
+    fixed = office / "workspace" / f"task_{task_id}" / "project_2" / "services.py"
+    assert "CRITICO" in fixed.read_text(encoding="utf-8")
+
+
+def test_project_suite_still_failing_needs_a_human(office):
+    failed = {"status": "failed", "summary": "1 failed", "output": "E   AssertionError"}
+    task_id, result, _prompts, tested = _orchestrate(
+        office, [failed, failed], [_answer(SERVICES_BAD), _answer(SERVICES_BAD)])
+    assert tested == ["project", "project_2"]
+    assert result["decision"]["code"] == "SANDBOX_TESTS_FAILED"
+    assert storage.get_task(task_id)["needs_human_reason"]
+
+
+def test_missing_dependencies_do_not_trigger_a_correction(office):
+    missing = {"status": "error", "output": "",
+               "summary": "dependências faltando no sandbox: pandas"}
+    _task_id, result, prompts, tested = _orchestrate(
+        office, [missing], [_answer(SERVICES_OK)])
+    assert tested == ["project"] and len(prompts) == 1
+    assert result["decision"]["code"] == "SANDBOX_TESTS_FAILED"

@@ -23,7 +23,7 @@ from app.core.decision_engine import NEEDS_HUMAN, STOP, decide
 from app.core.planner import create_execution_plan
 from app.core.code_artifacts import save_engineer_code
 from app.core.quality_checks import check_quality, issue_lines
-from app.core.sandbox_tests import run_sandbox_tests
+from app.core.sandbox_tests import run_sandbox_project_tests, run_sandbox_tests
 from app.core.projects import PROJECT_ANSWER_FORMAT, apply_project_changes, project_context
 from app.providers.health import check_ai_provider
 
@@ -111,15 +111,29 @@ def pytest_phases():
 
 
 def _apply_project_answer(task_id, project, response):
-    """Apply a project task's `### FILE:` blocks to a copy of the project (S7-01).
+    """Apply a project task's `### FILE:` blocks to a copy of the project (S7-01) and run
+    the project's own pytest suite on that copy in the sandbox (S7-03).
 
-    Never raises. Returns the sandbox result (None until S7-03 runs the project's tests).
+    Never raises. Returns the sandbox result, or None (sandbox off / nothing applied).
     """
     try:
-        apply_project_changes(task_id, project, response)
+        applied = apply_project_changes(task_id, project, response)
     except Exception:
         logger.warning("project_changes_failed task_id=%s project=%s", task_id, project)
-    return None
+        return None
+    if applied is None:
+        logger.warning("project_changes_missing task_id=%s project=%s", task_id, project)
+        return None
+    with _pytest_lock:
+        _pytest_running[task_id] = datetime.now(timezone.utc).isoformat()
+    try:
+        return run_sandbox_project_tests(task_id, applied["dir"])
+    except Exception:
+        logger.warning("sandbox_tests_failed task_id=%s", task_id)
+        return None
+    finally:
+        with _pytest_lock:
+            _pytest_running.pop(task_id, None)
 
 
 def _save_and_test_code(task_id, response):
@@ -168,7 +182,39 @@ def _needs_pytest_correction(sandbox_result):
     )
 
 
+def _project_pytest_correction_input(task, previous_response, sandbox_result):
+    """Correction prompt when the project's own suite fails on the changed copy (S7-03)."""
+    status = sandbox_result.get("status")
+    if status == "no_tests":
+        problem = ("O projeto não tem testes pytest. Crie tests/test_<assunto>.py com 2 ou 3 "
+                   "testes do comportamento pedido, sem rede nem input().")
+    elif status == "timeout":
+        problem = ("A suíte pytest do projeto passou do tempo limite e foi interrompida. "
+                   "Procure laço sem fim, espera longa, rede ou leitura de arquivo grande "
+                   "nos testes.")
+    else:
+        summary = sandbox_result.get("summary") or status
+        output = str(sandbox_result.get("output") or "").strip()
+        problem = (
+            f"A suíte pytest do projeto falhou com a sua mudança ({summary}).\n"
+            f"Saída do pytest:\n{output}\n\n"
+            "Veja se o erro está no seu código, num teste novo ou num teste antigo que a sua "
+            "mudança quebrou. Não apague nem enfraqueça testes que já existiam."
+        )
+    project = _project_section(task, "software_engineer") or PROJECT_ANSWER_FORMAT
+    return (
+        f"Título: {task['title']}\n\n"
+        f"Descrição: {task['description']}\n\n"
+        f"Resposta anterior do engenheiro:\n{previous_response}\n\n"
+        f"{problem}\n\n{project}\n\n"
+        "Devolva de novo TODOS os arquivos que mudam em relação ao projeto acima, "
+        "não só os desta correção."
+    )
+
+
 def _pytest_correction_input(task, previous_response, sandbox_result):
+    if task.get("project"):
+        return _project_pytest_correction_input(task, previous_response, sandbox_result)
     if sandbox_result.get("status") == "no_tests":
         return (
             f"Título: {task['title']}\n\n"
@@ -557,15 +603,15 @@ def _orchestrate_task(task_id):
                 orchestration=True,
                 model=current_task.get("model"),
             )
+            # The echo check compares against the task, not the project files
+            # the engineer is expected to repeat in full (S7-01).
+            quality_input = (
+                _orchestration_text(current_task, agent_id,
+                                    planned_agent["responsibility"], executions)
+                if current_task.get("project") else agent_input
+            )
             if os.getenv("AI_PROVIDER", "mock").lower() == "ollama":
                 try:
-                    # The echo check compares against the task, not the project files
-                    # the engineer is expected to repeat in full (S7-01).
-                    quality_input = (
-                        _orchestration_text(current_task, agent_id,
-                                            planned_agent["responsibility"], executions)
-                        if current_task.get("project") else agent_input
-                    )
                     warning_codes = check_quality(
                         agent_id, quality_input, result["response"],
                     )
@@ -648,7 +694,7 @@ def _orchestrate_task(task_id):
                     and _ollama_correction_enabled()
                 ):
                     result = _pytest_correction(
-                        task_id, plan["plan_id"], current_task, agent_input,
+                        task_id, plan["plan_id"], current_task, quality_input,
                         result, sandbox_result,
                     )
             if agent_id == "qa_engineer":

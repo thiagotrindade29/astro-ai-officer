@@ -81,6 +81,40 @@ def wait_for_result(task_id, timeout=None, poll=1.0, sleep=time.sleep, clock=tim
         sleep(poll)
 
 
+_DEFAULT_PROJECT_WAIT_SECONDS = 180
+
+
+def _project_wait_seconds():
+    try:
+        return max(1, int(os.getenv("ASTRO_SANDBOX_PROJECT_WAIT_SECONDS",
+                                    _DEFAULT_PROJECT_WAIT_SECONDS)))
+    except ValueError:
+        return _DEFAULT_PROJECT_WAIT_SECONDS
+
+
+def request_project_tests(task_id, project_dir):
+    """Write task_<id>.request asking for the suite of a project copy (S7-03)."""
+    directory = _results_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / f"task_{task_id}.json").unlink(missing_ok=True)
+    partial = directory / f"task_{task_id}.request.partial"
+    partial.write_text(json.dumps({"project": Path(project_dir).name}), encoding="utf-8")
+    os.replace(partial, directory / f"task_{task_id}.request")
+
+
+def run_sandbox_project_tests(task_id, project_dir):
+    """Run the project's pytest suite on workspace/task_<id>/project[_n]. None when disabled."""
+    if not sandbox_enabled() or project_dir is None:
+        return None
+    request_project_tests(task_id, project_dir)
+    result = wait_for_result(task_id, timeout=_project_wait_seconds())
+    logger.warning(
+        "sandbox_tests task_id=%s file=%s status=%s summary=%s",
+        task_id, Path(project_dir).name, result.get("status"), result.get("summary", ""),
+    )
+    return result
+
+
 def run_sandbox_tests(task_id, code_path):
     """Request, wait and log. Returns the result dict, or None when disabled/not Python."""
     if not sandbox_enabled() or not request_tests(task_id, code_path):

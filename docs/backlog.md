@@ -786,7 +786,7 @@ Critérios de aceite:
   Log `project_context ...` e `project_changes ... created=... modified=...`.
 - A checagem de eco compara a resposta com a tarefa, não com os arquivos do projeto (o engenheiro
   repete arquivos inteiros de propósito); a correção pede o mesmo formato `### FILE:`.
-- Ainda sem pytest na tarefa com projeto (S7-03) e sem campo no painel (S7-02).
+- Sem campo no painel ainda (S7-02).
 
 Teste real: pendente (copiar o monitor de romaneios para `projects/` e recriar o container com
 `docker compose up -d` para montar a pasta).
@@ -795,11 +795,29 @@ Teste real: pendente (copiar o monitor de romaneios para `projects/` e recriar o
 - Formulário de nova tarefa e edição com a escolha do projeto (`GET /projects`).
 - Detalhe da tarefa mostra o projeto, os arquivos alterados/novos e o diff, com *Download*.
 
-### S7-03 (próxima): sandbox por projeto e a suíte do projeto
-- O sandbox recebe a cópia `project[_n]/` e roda `pytest` na raiz dela (a suíte do projeto + os
-  testes novos), com o mesmo isolamento (sem rede, só leitura, limites).
-- Dependências: imagem do sandbox construída com o `requirements.txt` do projeto (rede só no
-  `docker build`, nunca na execução). Resultado e correção por pytest iguais às tarefas soltas.
+### S7-03: sandbox com as dependências e a suíte do projeto
+Critérios de aceite:
+- Depois de aplicar a resposta, o Astro pede ao sandbox `{"project": "project_2"}`; o runner
+  aceita só `project` ou `project_<n>` da própria tarefa, copia a pasta para `/tmp` e roda
+  `pytest` na raiz (a suíte do projeto + os testes novos), com `PYTHONPATH` na raiz para os
+  testes importarem os módulos. Mesmo isolamento (sem rede, só leitura, sem capabilities).
+- Dependências: `sandbox/requirements-projects.txt` é instalado no `docker compose build
+  astro-sandbox` (rede só no build). Antes de rodar, o runner compara o `requirements.txt` do
+  projeto com o que está instalado; faltando algo, devolve `error` "dependências faltando no
+  sandbox: pandas, ..." sem rodar e sem gastar uma rodada de correção.
+- Tempo: `SANDBOX_PROJECT_TEST_TIMEOUT` (120 s) no runner e `ASTRO_SANDBOX_PROJECT_WAIT_SECONDS`
+  (180 s) no Astro. Limites do sandbox: 1 GB, 1 CPU, 128 processos, `/tmp` de 256 MB.
+- O resultado vai para a execução do engenheiro, o QA e a decisão como nas tarefas soltas. A
+  correção por pytest manda a saída do pytest, os arquivos do projeto e o formato `### FILE:`,
+  pede de novo todos os arquivos alterados e é testada numa cópia nova (`project_2`...).
+  Suíte ainda falhando: `needs_human` (`SANDBOX_TESTS_FAILED`).
+
+Teste real (09/12/2026, parcial): a imagem nova do sandbox (`docker compose build
+astro-sandbox`) rodou com `--network none --read-only --cap-drop ALL`: suíte de um projeto com
+`tests/test_s.py` importando `services` → `passed` (1 passed); com `pandas`/`openpyxl` no
+`requirements.txt` e fora da imagem → `error` "dependências faltando no sandbox: pandas,
+openpyxl"; numa imagem com `pandas` → `passed` (2 passed em 1 s, dentro de 1 GB/1 CPU).
+Pendente: tarefa inteira com o Ollama no monitor de romaneios.
 
 ### S7-04 (próxima): modelo e contexto para projeto
 - Modelo e limites por tarefa com projeto: 7b ou maior (ou `AI_PROVIDER=openai`),
