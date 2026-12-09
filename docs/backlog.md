@@ -836,4 +836,11 @@ Critérios de aceite:
 - Log `project_context ... tokens_estimate=... num_ctx=... max_tokens=... model=...` e
   `project_context_truncated ... omitted=...` quando algum arquivo ficou de fora.
 
+Medição real (09/12/2026, Ollama desta máquina): o `qwen2.5-coder:7b` carrega com `num_ctx`
+32768 só na CPU (`size_vram` 0, 6,9 GB de RAM) e responde a um prompt curto em 36 s. Com um
+prompt de ~8 mil tokens e resposta de até 300, não respondeu em 15 min (o Astro não usava o
+Ollama no período). Um projeto inteiro (~25 mil tokens de entrada + até 4096 de saída) fica
+impraticável assim: para projetos, usar GPU, `AI_PROVIDER=openai` ou reduzir o contexto
+(`ASTRO_PROJECT_CONTEXT_CHARS`, com os arquivos citados na tarefa primeiro).
+
 ## Próximas (ideias)
