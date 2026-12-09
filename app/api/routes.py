@@ -28,6 +28,7 @@ from app.core.orchestrator import (
 )
 from app.agents.errors import ExecutionFailure
 from app.providers.health import check_ai_provider
+from app.core import ai_budget
 from app.core.task_report import build_task_report, final_code
 from app.core.quality import compare_task_family, get_quality
 from app.memory.backup import backup_database, backup_status, describe
@@ -239,6 +240,12 @@ def create_task(request: TaskRequest):
         model=request.model,
         project=request.project,
     )
+
+
+@router.get("/ai/usage")
+def ai_usage_endpoint():
+    """This month's spend on paid AI calls and ASTRO_AI_BUDGET_USD (S7-07)."""
+    return ai_budget.summary()
 
 
 @router.get("/projects")

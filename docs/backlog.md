@@ -886,4 +886,24 @@ Validado sem chave: o SDK (`anthropic` 2.19) monta a chamada sem erro de parâme
 pendente (o `.env` ainda não tem `ANTHROPIC_API_KEY`); a imagem do `astro-office` precisa de
 `docker compose build astro-office` para ter o pacote `anthropic`.
 
+### S7-07: Qwen (Alibaba Cloud Model Studio) e teto de gasto
+O teste real vai ser com créditos do Model Studio (US$ 1), mais baratos que a OpenAI e a
+Anthropic: o `qwen3.7-plus` custa US$ 0,40/1,60 por milhão de tokens, com contexto de 1 milhão.
+Uma tarefa no monitor de romaneios (~120 mil de entrada, ~30 mil de saída) sai por ~US$ 0,10.
+
+Critérios de aceite:
+- `qwen` vale em `AI_PROVIDER` e em `ASTRO_PROJECT_PROVIDER`: API compatível com a OpenAI
+  (`chat.completions`) em `QWEN_BASE_URL` (padrão Singapura), com `QWEN_API_KEY` e
+  `QWEN_MODEL` (`qwen3.7-plus`); o modelo do Ollama da tarefa é ignorado.
+- Cada chamada soma tokens e custo do mês em `ai_usage.json`, ao lado do banco, pela tabela de
+  preços (Singapura, abaixo de 256 mil tokens de entrada; modelo desconhecido usa o preço mais
+  alto, ou `QWEN_PRICE_INPUT`/`QWEN_PRICE_OUTPUT`). `GET /ai/usage` mostra o mês.
+- `ASTRO_AI_BUDGET_USD`: a partir de 80% um `ai_budget_warning` no log; em 100% as chamadas
+  falham com `PROVIDER_BUDGET_EXCEEDED` antes de chegar na API.
+
+Teste real: a chave lista os 107 modelos, mas toda chamada responde 403 "Access to model
+denied". Pela documentação de erros, falta ativar o Model Studio na conta principal ou dar ao
+sub-workspace da chave (`sk-ws-`) a permissão de chamar os modelos ("Model calling
+authorization"). Pendente até isso ser liberado no console.
+
 ## Próximas (ideias)
