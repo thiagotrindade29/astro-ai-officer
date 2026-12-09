@@ -24,6 +24,9 @@ def decide(category, code):
             return NEEDS_HUMAN, "O código Python final não tem testes pytest."
         if code == "SANDBOX_TIMEOUT":
             return NEEDS_HUMAN, "Os testes pytest do código final passaram do tempo limite."
+        if code == "PROJECT_TESTS_CHANGED":
+            return NEEDS_HUMAN, ("O engenheiro alterou ou apagou linhas de testes que já "
+                                 "existiam no projeto; confira o diff antes de aplicar.")
 
     if category == "provider":
         if code == "PROVIDER_TIMEOUT":

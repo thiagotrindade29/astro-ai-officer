@@ -926,6 +926,31 @@ Critérios de aceite:
   `ASTRO_AI_BUDGET_USD` bloqueia os pagos.
 - Limite de requisições (429) vira `ProviderUnavailableFailure`, com a mensagem dos limites grátis.
 
-Teste real: pendente (o `.env` ainda não tem `OPENROUTER_API_KEY`).
+Teste real (09/12/2026): a chave está no plano grátis (50 chamadas por dia). Uma chamada de
+teste foi respondida pelo `nemotron-3-ultra` em 1,9 s, a US$ 0. A reserva `google/gemma-4-31b-it:free`
+dava 429 e foi trocada pelo `nvidia/nemotron-3.5-super-vl:free`; o `openrouter/free` saiu da reserva
+porque, com o principal lotado, escolheu um modelo de 1,7B (`liquid/lfm-3-1.7b`).
+- Tarefa 54 ("validar ... testes") só passou pelo QA: o planejador não viu palavra de
+  implementação. Na descrição de uma tarefa com projeto, use "Implementar", "corrigir" etc.
+- Tarefa 55 (`apply_thresholds` recusa `attention_from` negativo, no monitor de romaneios):
+  projeto inteiro no contexto (17 arquivos, ~44 mil tokens), 2 chamadas, ~2 min 20 s, US$ 0,
+  sandbox `101 passed`. A mudança e os 2 testes novos estavam certos, mas o modelo também trocou
+  um valor de um teste antigo (`12.0` por `"12.0"`) sem necessidade: o teste original passava.
+  Isso levou à S7-09.
+
+### S7-09: alterar testes existentes pede revisão humana
+Uma suíte verde não prova nada se o engenheiro reescreveu os testes. Na tarefa 55 o modelo
+trocou um valor de um teste antigo e a tarefa ficou `completed` sem aviso.
+
+Critérios de aceite:
+- Ao aplicar as mudanças de uma tarefa com projeto, linhas alteradas ou apagadas em arquivos de
+  teste que já existiam (`tests/...`, `test_*.py`, `*_test.py`) são contadas por arquivo
+  (`project_tests_changed` no log). Acrescentar testes novos não conta.
+- Vale a última cópia aplicada (depois de uma correção por pytest, a `project_2`).
+- No fim da orquestração, se a cópia mexeu em testes antigos, a tarefa fica `completed` com
+  `needs_human_reason` ("O engenheiro alterou ou apagou linhas de testes que já existiam...
+  Testes alterados: tests/test_core.py (1 linha).") e a decisão `PROJECT_TESTS_CHANGED`. Se o
+  pytest também falhou, vale a decisão do pytest.
+- A instrução de formato do projeto diz ao engenheiro para só acrescentar testes.
 
 ## Próximas (ideias)

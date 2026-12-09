@@ -150,6 +150,8 @@ def _apply_project_answer(task_id, project, response):
     if applied is None:
         logger.warning("project_changes_missing task_id=%s project=%s", task_id, project)
         return None
+    # The latest copy is the one that counts (a pytest correction writes a new one).
+    _tests_changed[task_id] = applied.get("tests_changed") or {}
     with _pytest_lock:
         _pytest_running[task_id] = datetime.now(timezone.utc).isoformat()
     try:
@@ -160,6 +162,35 @@ def _apply_project_answer(task_id, project, response):
     finally:
         with _pytest_lock:
             _pytest_running.pop(task_id, None)
+
+
+_tests_changed = {}
+
+
+def _tests_changed_decision(task_id):
+    """NEEDS_HUMAN when the last applied copy changed or removed lines of existing tests
+    (S7-09): a passing suite proves nothing if the engineer rewrote the tests. Never raises.
+
+    Returns {"decision", "code", "reason"} or None.
+    """
+    changed = _tests_changed.pop(task_id, None)
+    if not changed:
+        return None
+    code = "PROJECT_TESTS_CHANGED"
+    try:
+        decision, reason = decide("quality", code)
+    except Exception:
+        decision, reason = NEEDS_HUMAN, "Decision could not be evaluated."
+    files = ", ".join(f"{path} ({count} linha{'s' if count > 1 else ''})"
+                      for path, count in changed.items())
+    reason = f"{reason} Testes alterados: {files}."
+    try:
+        set_task_needs_human(task_id, reason)
+    except Exception:
+        logger.warning("needs_human_save_failed task_id=%s", task_id)
+    logger.warning("quality_decision task_id=%s code=%s decision=%s files=%s",
+                   task_id, code, decision, ",".join(changed))
+    return {"decision": decision, "code": code, "reason": reason}
 
 
 def _save_and_test_code(task_id, response):
@@ -570,6 +601,7 @@ def _orchestrate_task(task_id):
     task = get_task(task_id)
     if task is None:
         raise TaskNotFoundError("Task not found")
+    _tests_changed.pop(task_id, None)  # left over from a run that failed midway
 
     plan = create_execution_plan(task)
     now = datetime.now(timezone.utc).isoformat()
@@ -798,6 +830,9 @@ def _orchestrate_task(task_id):
     plan["updated_at"] = completed_at
 
     decision = _sandbox_decision(task_id, executions)
+    tests_decision = _tests_changed_decision(task_id)
+    if decision is None:
+        decision = tests_decision
     if decision is None:
         try:
             # A new run without pytest failures clears any stale flag.

@@ -195,3 +195,37 @@ def test_missing_dependencies_do_not_trigger_a_correction(office):
         office, [missing], [_answer(SERVICES_OK)])
     assert tested == ["project"] and len(prompts) == 1
     assert result["decision"]["code"] == "SANDBOX_TESTS_FAILED"
+
+
+# ---------------------------------------------------------------- S7-09: existing tests changed
+
+def _answer_files(services, tests):
+    return (f"### FILE: services.py\n```python\n{services}```\n"
+            f"### FILE: tests/test_services.py\n```python\n{tests}```\n")
+
+
+def test_changing_an_existing_test_needs_a_human_even_when_pytest_passes(office):
+    passed = {"status": "passed", "summary": "1 passed", "output": ""}
+    weakened = SUITE.replace("== 'CRITICO'", "in ('CRITICO', 'NORMAL')")
+    task_id, result, _prompts, _tested = _orchestrate(
+        office, [passed], [_answer_files(SERVICES_OK, weakened)])
+    assert result["decision"]["code"] == "PROJECT_TESTS_CHANGED"
+    reason = storage.get_task(task_id)["needs_human_reason"]
+    assert "tests/test_services.py (1 linha)" in reason
+    assert storage.get_task(task_id)["status"] == "completed"
+
+
+def test_only_adding_tests_does_not_need_a_human(office):
+    passed = {"status": "passed", "summary": "2 passed", "output": ""}
+    extended = SUITE + "\n\ndef test_normal():\n    assert status(1) == 'NORMAL'\n"
+    task_id, result, _prompts, _tested = _orchestrate(
+        office, [passed], [_answer_files(SERVICES_OK, extended)])
+    assert "decision" not in result
+    assert storage.get_task(task_id)["needs_human_reason"] is None
+
+
+def test_is_test_file():
+    from app.core.projects import is_test_file
+    assert is_test_file("tests/test_core.py") and is_test_file("tests/helpers.py")
+    assert is_test_file("pkg/test_x.py") and is_test_file("x_test.py")
+    assert not is_test_file("core.py") and not is_test_file("testing_tools.py")

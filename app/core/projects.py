@@ -211,8 +211,16 @@ PROJECT_ANSWER_FORMAT = (
     "Formato da resposta (projeto existente): entregue só os arquivos que mudam ou são "
     "novos. Para cada arquivo escreva uma linha `### FILE: caminho/relativo` e, logo abaixo, "
     "um bloco de código com o conteúdo COMPLETO do arquivo (não só o trecho alterado). "
-    "Mantenha o que já funciona. Coloque testes pytest novos em tests/test_<assunto>.py."
+    "Mantenha o que já funciona. Coloque testes pytest novos em tests/test_<assunto>.py. "
+    "Não altere nem apague linhas de testes que já existem: só acrescente testes novos."
 )
+
+
+def is_test_file(relative):
+    """tests/..., test_*.py or *_test.py (S7-09)."""
+    path = PurePosixPath(relative)
+    return (any(part in ("test", "tests") for part in path.parts[:-1])
+            or path.name.startswith("test_") or path.name.endswith("_test.py"))
 
 
 def _safe_relative(raw):
@@ -245,7 +253,7 @@ def _ignore(directory, names):
 def apply_project_changes(task_id, name, response):
     """Copy the project to workspace/task_<id>/project[_n]/ and write the changed files.
 
-    Returns {"dir", "diff", "created", "modified"} or None when the response has no
+    Returns {"dir", "diff", "created", "modified", "tests_changed"} or None when the response has no
     `### FILE:` blocks. The original project is never touched.
     """
     if isinstance(task_id, bool) or not isinstance(task_id, int) or task_id < 1:
@@ -269,7 +277,7 @@ def apply_project_changes(task_id, name, response):
     else:
         return None
 
-    created, modified, diff_parts = [], [], []
+    created, modified, diff_parts, tests_changed = [], [], [], {}
     for relative, content in changes.items():
         original_path = root / relative
         before = original_path.read_text(encoding="utf-8") if original_path.is_file() else ""
@@ -279,15 +287,26 @@ def apply_project_changes(task_id, name, response):
         destination = target / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text(content, encoding="utf-8", newline="\n")
-        diff_parts.extend(difflib.unified_diff(
+        file_diff = list(difflib.unified_diff(
             before.splitlines(keepends=True), content.splitlines(keepends=True),
             fromfile="/dev/null" if not original_path.is_file() else f"a/{relative}",
             tofile=f"b/{relative}",
         ))
+        diff_parts.extend(file_diff)
+        if original_path.is_file() and is_test_file(relative):
+            # S7-09: lines of an existing test that were changed or removed
+            removed = sum(1 for line in file_diff
+                          if line.startswith("-") and not line.startswith("---"))
+            if removed:
+                tests_changed[relative] = removed
     diff_path = target.with_name(target.name + ".diff")
     diff_path.write_text("".join(diff_parts), encoding="utf-8", newline="\n")
     logger.warning(
         "project_changes task_id=%s project=%s dir=%s created=%s modified=%s",
         task_id, name, target.name, ",".join(created) or "-", ",".join(modified) or "-",
     )
-    return {"dir": target, "diff": diff_path, "created": created, "modified": modified}
+    if tests_changed:
+        logger.warning("project_tests_changed task_id=%s project=%s files=%s", task_id, name,
+                       ",".join(f"{path}:{count}" for path, count in tests_changed.items()))
+    return {"dir": target, "diff": diff_path, "created": created, "modified": modified,
+            "tests_changed": tests_changed}
