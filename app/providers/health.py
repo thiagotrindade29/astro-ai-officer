@@ -46,12 +46,13 @@ def _status(model, installed):
     return {**result, "status": "ready", "message": f"Ollama ready with {model}."}
 
 
-def check_ai_provider(force=False, model=None):
+def check_ai_provider(force=False, model=None, provider=None):
     """{"provider", "status", "model", "models", "message"} for model (default OLLAMA_MODEL).
 
-    status: ready/offline/model_missing/not_checked.
+    status: ready/offline/model_missing/not_checked. provider: the task's provider
+    (S7-05); None uses AI_PROVIDER.
     """
-    provider = os.getenv("AI_PROVIDER", "mock").lower()
+    provider = (provider or os.getenv("AI_PROVIDER", "mock")).lower()
     if provider != "ollama":
         return {"provider": provider, "status": "not_checked", "model": None, "models": [],
                 "message": f"Provider {provider} has no readiness check."}

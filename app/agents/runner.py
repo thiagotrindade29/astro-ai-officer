@@ -34,11 +34,13 @@ def run_agent(
     orchestration: bool = False,
     model: str | None = None,
     limits: dict | None = None,
+    provider: str | None = None,
 ):
     """model: the task's own Ollama model (S6-25); None uses OLLAMA_MODEL.
 
     limits: {"num_ctx", "max_tokens"} for this call (S7-04, project tasks); None keeps
-    the provider's settings.
+    the provider's settings. provider: mock/ollama/openai for this call (S7-05, project
+    tasks with ASTRO_PROJECT_PROVIDER); None uses AI_PROVIDER.
     """
     task_model = model
     try:
@@ -63,10 +65,7 @@ def run_agent(
             code="INSTRUCTION_NOT_CONFIGURED",
         )
 
-    provider_name = os.getenv(
-        "AI_PROVIDER",
-        "mock"
-    ).lower()
+    provider_name = (provider or os.getenv("AI_PROVIDER", "mock")).lower()
 
     instruction_path = INSTRUCTIONS_DIR / instruction_file
     if provider_name == "ollama":
@@ -88,7 +87,7 @@ def run_agent(
         ) from error
 
     model = (
-        os.getenv("OPENAI_MODEL", "gpt-5.5")
+        task_model or os.getenv("OPENAI_MODEL", "gpt-5.5")
         if provider_name == "openai"
         else task_model or os.getenv("OLLAMA_MODEL", "qwen2.5-coder:3b")
         if provider_name == "ollama"
@@ -96,7 +95,7 @@ def run_agent(
     )
 
     try:
-        provider = get_provider()
+        provider = get_provider(provider_name)
     except ExecutionFailure:
         raise
     except Exception as error:

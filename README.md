@@ -133,6 +133,11 @@ aplica numa cópia, `workspace/task_<id>/project/`, e grava `workspace/task_<id>
 projeto original não muda. O sandbox roda a suíte do projeto (`pytest` na raiz da cópia) e, se
 falhar, o engenheiro tem uma rodada de correção (nova cópia `project_2`).
 
+Na CPU o Ollama não dá conta de um projeto inteiro (medido: um prompt de ~8 mil tokens no 7b
+passou de 15 min). Para mandar só as tarefas com projeto para a OpenAI, deixando as outras no
+Ollama, ponha no `.env` `ASTRO_PROJECT_PROVIDER=openai` e `OPENAI_API_KEY=...` e rode
+`docker compose up -d`.
+
 As dependências do projeto precisam estar na imagem do sandbox (ele não tem rede):
 
 ```powershell
@@ -182,7 +187,8 @@ Veja `.env.example`. Principais:
 | `ASTRO_SANDBOX_WAIT_SECONDS` | `60` | Espera máxima pelo resultado do sandbox |
 | `ASTRO_SANDBOX_PROJECT_WAIT_SECONDS` | `180` | Espera pela suíte de um projeto (no sandbox: `SANDBOX_PROJECT_TEST_TIMEOUT`, `120`) |
 | `ASTRO_PROJECTS_DIR` | `projects` | Pasta dos projetos existentes |
-| `ASTRO_PROJECT_MODEL` | (vazio = `OLLAMA_MODEL`) | Modelo das tarefas com projeto que não escolheram um (ex.: `qwen2.5-coder:7b`) |
+| `ASTRO_PROJECT_PROVIDER` | (vazio = `AI_PROVIDER`) | Provedor das tarefas com projeto (`openai`, `ollama`, `mock`); as outras continuam no `AI_PROVIDER` |
+| `ASTRO_PROJECT_MODEL` | (vazio = `OLLAMA_MODEL` / `OPENAI_MODEL`) | Modelo das tarefas com projeto (ex.: `qwen2.5-coder:7b` ou `gpt-5.5`). Na OpenAI o modelo do Ollama escolhido na tarefa é ignorado |
 | `ASTRO_PROJECT_NUM_CTX` / `ASTRO_PROJECT_MAX_TOKENS` / `ASTRO_PROJECT_TIMEOUT` | `32768` / `4096` / `3600` | Limites das chamadas de uma tarefa com projeto (no lugar dos `OLLAMA_*`; `MAX_TOKENS` vale também para a OpenAI) |
 | `ASTRO_PROJECT_CONTEXT_CHARS` | (calculado) | Quanto do projeto entra no contexto; sem valor: `(NUM_CTX - MAX_TOKENS - 2000) × 3` = 80016 caracteres |
 | `OPENAI_MAX_TOKENS` | `1000` | Tamanho máximo da resposta da OpenAI nas tarefas sem projeto |

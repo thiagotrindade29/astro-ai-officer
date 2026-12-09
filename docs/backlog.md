@@ -843,4 +843,22 @@ Ollama no período). Um projeto inteiro (~25 mil tokens de entrada + até 4096 d
 impraticável assim: para projetos, usar GPU, `AI_PROVIDER=openai` ou reduzir o contexto
 (`ASTRO_PROJECT_CONTEXT_CHARS`, com os arquivos citados na tarefa primeiro).
 
+### S7-05: provedor próprio para tarefas com projeto
+A medição da S7-04 mostrou que o Ollama na CPU não dá conta de um projeto inteiro, mas as
+tarefas soltas vão bem no 3b/7b local. `AI_PROVIDER` valia para tudo.
+
+Critérios de aceite:
+- `ASTRO_PROJECT_PROVIDER` (`openai`, `ollama` ou `mock`; vazio ou desconhecido = `AI_PROVIDER`)
+  vale só para as tarefas com projeto: todas as chamadas de agente delas (e as correções) vão
+  para esse provedor; as tarefas soltas continuam no `AI_PROVIDER`.
+- Na OpenAI, o modelo é `ASTRO_PROJECT_MODEL` ou `OPENAI_MODEL`; o modelo do Ollama escolhido na
+  tarefa é ignorado. A execução grava `provider=openai` e o modelo usado.
+- Instruções e formato de entrada seguem o provedor da tarefa (instruções completas e entrada
+  com `TASK TITLE` na OpenAI). Checagens de qualidade e correções (qualidade e pytest, com
+  `OLLAMA_CORRECTION_ENABLED`) também rodam nas tarefas com projeto na OpenAI.
+- A fila e o *Orchestrate* checam o provedor da tarefa: com `openai` não esperam pelo Ollama
+  (`not_checked`); sem `OPENAI_API_KEY` a execução falha com `PROVIDER_CREDENTIALS_MISSING`.
+
+Teste real: pendente (o `.env` ainda não tem `OPENAI_API_KEY`).
+
 ## Próximas (ideias)

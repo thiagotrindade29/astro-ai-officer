@@ -26,7 +26,7 @@ from app.core.quality_checks import check_quality, issue_lines
 from app.core.sandbox_tests import run_sandbox_project_tests, run_sandbox_tests
 from app.core.projects import (
     PROJECT_ANSWER_FORMAT, apply_project_changes, effective_model, project_context,
-    project_limits, CHARS_PER_TOKEN,
+    project_limits, CHARS_PER_TOKEN, provider_override, task_provider,
 )
 from app.providers.health import check_ai_provider
 
@@ -118,7 +118,22 @@ def _agent_options(task):
     options = {"model": effective_model(task)}
     if task.get("project"):
         options["limits"] = project_limits()
+    if provider_override(task):
+        options["provider"] = provider_override(task)  # S7-05
     return options
+
+
+def _checks_and_corrects(task):
+    """Quality checks and correction rounds: on Ollama, and on any real provider for a
+    project task (S7-05: project tasks on OpenAI also get the pytest correction)."""
+    provider = task_provider(task)
+    return provider == "ollama" or (bool(task.get("project")) and provider == "openai")
+
+
+def _provider_kwargs(task):
+    """{"provider": ...} only when a project task overrides AI_PROVIDER (S7-05)."""
+    override = provider_override(task)
+    return {"provider": override} if override else {}
 
 
 def _apply_project_answer(task_id, project, response):
@@ -496,7 +511,7 @@ def _orchestration_input(task, agent_id, responsibility, prior_executions,
 
 
 def _orchestration_text(task, agent_id, responsibility, prior_executions):
-    if os.getenv("AI_PROVIDER", "mock").lower() == "ollama":
+    if task_provider(task) == "ollama":
         sections = [
             f"Título: {task['title']}",
             f"Descrição: {task['description']}",
@@ -630,7 +645,7 @@ def _orchestrate_task(task_id):
                                     planned_agent["responsibility"], executions)
                 if current_task.get("project") else agent_input
             )
-            if os.getenv("AI_PROVIDER", "mock").lower() == "ollama":
+            if _checks_and_corrects(current_task):
                 try:
                     warning_codes = check_quality(
                         agent_id, quality_input, result["response"],
@@ -710,7 +725,7 @@ def _orchestrate_task(task_id):
                     result = {**result, "sandbox_tests": sandbox_result}
                 if (
                     _needs_pytest_correction(sandbox_result)
-                    and os.getenv("AI_PROVIDER", "mock").lower() == "ollama"
+                    and _checks_and_corrects(current_task)
                     and _ollama_correction_enabled()
                 ):
                     result = _pytest_correction(
@@ -921,7 +936,8 @@ def _wait_for_ai(task_id):
     task = get_task(task_id)
     try:
         while True:
-            health = check_ai_provider(force=True, model=effective_model(task))
+            health = check_ai_provider(force=True, model=effective_model(task),
+                                       **_provider_kwargs(task))
             if health["status"] not in ("offline", "model_missing"):
                 break
             if started is None:

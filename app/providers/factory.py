@@ -7,11 +7,9 @@ from app.providers import ollama_provider
 from app.agents.errors import ProviderConfigurationFailure
 
 
-def get_provider():
-    provider_name = os.getenv(
-        "AI_PROVIDER",
-        "mock"
-    ).lower()
+def get_provider(name=None):
+    """The provider function for name (mock/ollama/openai); None uses AI_PROVIDER."""
+    provider_name = (name or os.getenv("AI_PROVIDER", "mock")).lower()
 
     if provider_name == "mock":
         return mock_provider.generate_response

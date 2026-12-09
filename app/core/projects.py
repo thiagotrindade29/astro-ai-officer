@@ -72,11 +72,33 @@ def project_limits():
     }
 
 
+PROVIDERS = ("mock", "ollama", "openai")
+
+
+def project_provider():
+    """ASTRO_PROJECT_PROVIDER when it names a known provider, else None (S7-05)."""
+    value = (os.getenv("ASTRO_PROJECT_PROVIDER") or "").strip().lower()
+    return value if value in PROVIDERS else None
+
+
+def provider_override(task):
+    """ASTRO_PROJECT_PROVIDER for a project task, else None (AI_PROVIDER applies)."""
+    return project_provider() if (task or {}).get("project") else None
+
+
+def task_provider(task):
+    """The provider a task runs with: ASTRO_PROJECT_PROVIDER for a project task, else
+    AI_PROVIDER. Lets project tasks go to OpenAI while the others stay on local Ollama."""
+    if (task or {}).get("project") and project_provider():
+        return project_provider()
+    return os.getenv("AI_PROVIDER", "mock").lower()
+
+
 def effective_model(task):
-    """The model a task runs with: its own, else ASTRO_PROJECT_MODEL for a project task,
-    else None (the provider's default)."""
+    """The model a task runs with: its own (an Ollama name, so not on OpenAI), else
+    ASTRO_PROJECT_MODEL for a project task, else None (the provider's default)."""
     task = task or {}
-    if task.get("model"):
+    if task.get("model") and task_provider(task) != "openai":
         return task["model"]
     if task.get("project"):
         return (os.getenv("ASTRO_PROJECT_MODEL") or "").strip() or None
