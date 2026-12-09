@@ -116,6 +116,21 @@ Select-String -Path logs\astro.log -Pattern "task_cancelled|human_review|task_re
 Os logs do app também ficam em `logs/astro.log` (UTC; 5 MB por arquivo, até 5 antigos). O
 `docker compose logs` some quando o container é recriado (`up --build`); o arquivo fica.
 
+## Tarefa num projeto existente
+
+Copie o projeto para `projects/<nome>/` (a pasta é montada só leitura no container; depois de
+criá-la pela primeira vez rode `docker compose up -d`). Crie a tarefa com `project`:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/projects
+$t = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/tasks -ContentType "application/json" -Body (@{title="Status CRITICO"; description="Em services.py, status CRITICO com mais de 2 dias"; project="romaneios"; model="qwen2.5-coder:7b"} | ConvertTo-Json)
+```
+
+O engenheiro recebe os arquivos do projeto (os citados na tarefa primeiro, até
+`ASTRO_PROJECT_CONTEXT_CHARS`) e responde com `### FILE: caminho` + o arquivo completo. O Astro
+aplica numa cópia, `workspace/task_<id>/project/`, e grava `workspace/task_<id>/project.diff`; o
+projeto original não muda. Ainda não roda o pytest do projeto (S7-03).
+
 ## Qualidade
 
 O quadro *Quality · last 30 days* (ou `GET /dashboard/quality?days=30`) mostra, sobre as rodadas
@@ -154,6 +169,7 @@ Veja `.env.example`. Principais:
 | `OPENAI_API_KEY` / `OPENAI_MODEL` | — / `gpt-5.5` | Só com `AI_PROVIDER=openai` |
 | `ASTRO_SANDBOX_TESTS` | `false` (o Compose liga) | Envia o código Python ao sandbox |
 | `ASTRO_SANDBOX_WAIT_SECONDS` | `60` | Espera máxima pelo resultado do sandbox |
+| `ASTRO_PROJECTS_DIR` / `ASTRO_PROJECT_CONTEXT_CHARS` | `projects` / `16000` | Projetos existentes e quanto deles entra no contexto (~3 caracteres por token; suba com `OLLAMA_NUM_CTX`) |
 | `ASTRO_DB_BACKUPS` | `7` | Quantas cópias diárias do banco guardar em `data/backups`; `0` desliga |
 | `ASTRO_LOG_DIR` | `logs` | Pasta do `astro.log`; vazio desliga o arquivo |
 | `ASTRO_API_TOKEN` | (vazio) | Token da API e do painel; vazio = sem login. Obrigatório na prática com `0.0.0.0` |

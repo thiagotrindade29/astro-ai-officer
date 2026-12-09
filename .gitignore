@@ -18,3 +18,5 @@ logs/*
 
 workspace/
 sandbox_results/
+projects/*
+!projects/.gitkeep

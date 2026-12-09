@@ -24,6 +24,7 @@ from app.core.planner import create_execution_plan
 from app.core.code_artifacts import save_engineer_code
 from app.core.quality_checks import check_quality, issue_lines
 from app.core.sandbox_tests import run_sandbox_tests
+from app.core.projects import PROJECT_ANSWER_FORMAT, apply_project_changes, project_context
 from app.providers.health import check_ai_provider
 
 
@@ -67,7 +68,11 @@ def _correction_input(task, previous_response, warning_codes):
         f"Resposta anterior do engenheiro:\n{previous_response}\n\n"
         f"Problemas encontrados:\n{problems}\n\n"
         f"{lines_section}"
-        "Corrija os problemas e devolva o código completo dentro de um único bloco de código."
+        + (
+            "Corrija os problemas. " + PROJECT_ANSWER_FORMAT
+            if task.get("project") else
+            "Corrija os problemas e devolva o código completo dentro de um único bloco de código."
+        )
     )
 
 
@@ -103,6 +108,18 @@ def pytest_phases():
     """{task_id: started_at} for tasks waiting for the sandbox pytest now."""
     with _pytest_lock:
         return dict(_pytest_running)
+
+
+def _apply_project_answer(task_id, project, response):
+    """Apply a project task's `### FILE:` blocks to a copy of the project (S7-01).
+
+    Never raises. Returns the sandbox result (None until S7-03 runs the project's tests).
+    """
+    try:
+        apply_project_changes(task_id, project, response)
+    except Exception:
+        logger.warning("project_changes_failed task_id=%s project=%s", task_id, project)
+    return None
 
 
 def _save_and_test_code(task_id, response):
@@ -209,7 +226,11 @@ def _pytest_correction(task_id, plan_id, task, agent_input, result, sandbox_resu
             model=task.get("model"),
         )
         correction_id = _execution_id_for_result(task_id, correction)
-        after = _save_and_test_code(task_id, correction["response"])
+        after = (
+            _apply_project_answer(task_id, task["project"], correction["response"])
+            if task.get("project")
+            else _save_and_test_code(task_id, correction["response"])
+        )
         _record_sandbox_result(correction_id, after)
         status_after = (after or {}).get("status") or "none"
         before_codes = set(check_quality("software_engineer", agent_input, result["response"]))
@@ -383,7 +404,32 @@ def _stamp_qa_report(task_id, result, prior_executions):
     return {**result, "response": stamped}
 
 
-def _orchestration_input(task, agent_id, responsibility, prior_executions):
+def _project_section(task, agent_id):
+    """Project files + answer format for the engineer of a project task (S7-01)."""
+    if agent_id != "software_engineer" or not task.get("project"):
+        return None
+    try:
+        context, included, omitted = project_context(
+            task["project"], f"{task['title']} {task['description']}",
+        )
+    except Exception:
+        logger.warning("project_context_failed task_id=%s project=%s",
+                       task.get("id"), task["project"])
+        return None
+    logger.warning("project_context task_id=%s project=%s files=%s omitted=%s chars=%s",
+                   task.get("id"), task["project"], len(included), len(omitted), len(context))
+    return (f"{context}\n\n{PROJECT_ANSWER_FORMAT} "
+            "Isto substitui a regra de um único bloco de código.")
+
+
+def _orchestration_input(task, agent_id, responsibility, prior_executions,
+                         include_project=True):
+    project = _project_section(task, agent_id) if include_project else None
+    text = _orchestration_text(task, agent_id, responsibility, prior_executions)
+    return f"{text}\n\n{project}" if project else text
+
+
+def _orchestration_text(task, agent_id, responsibility, prior_executions):
     if os.getenv("AI_PROVIDER", "mock").lower() == "ollama":
         sections = [
             f"Título: {task['title']}",
@@ -513,8 +559,15 @@ def _orchestrate_task(task_id):
             )
             if os.getenv("AI_PROVIDER", "mock").lower() == "ollama":
                 try:
+                    # The echo check compares against the task, not the project files
+                    # the engineer is expected to repeat in full (S7-01).
+                    quality_input = (
+                        _orchestration_text(current_task, agent_id,
+                                            planned_agent["responsibility"], executions)
+                        if current_task.get("project") else agent_input
+                    )
                     warning_codes = check_quality(
-                        agent_id, agent_input, result["response"],
+                        agent_id, quality_input, result["response"],
                     )
                     if (
                         agent_id == "software_engineer"
@@ -539,7 +592,7 @@ def _orchestrate_task(task_id):
                             correction_id = _execution_id_for_result(task_id, correction)
                             after_codes = check_quality(
                                 "software_engineer",
-                                agent_input,
+                                quality_input,
                                 correction["response"],
                             )
                             if (
@@ -576,7 +629,11 @@ def _orchestrate_task(task_id):
                     # Quality warnings are advisory and cannot affect orchestration.
                     pass
             if agent_id == "software_engineer":
-                sandbox_result = _save_and_test_code(task_id, result["response"])
+                sandbox_result = (
+                    _apply_project_answer(task_id, current_task["project"], result["response"])
+                    if current_task.get("project")
+                    else _save_and_test_code(task_id, result["response"])
+                )
                 if isinstance(sandbox_result, dict):
                     try:
                         engineer_execution_id = _execution_id_for_result(task_id, result)
@@ -931,7 +988,7 @@ def run_queued_orchestration(task_id):
         pass
 
 
-def create_task_in_office(title, description, model=None):
+def create_task_in_office(title, description, model=None, project=None):
     now = datetime.now(timezone.utc).isoformat()
 
     task_id = create_task(
@@ -939,6 +996,7 @@ def create_task_in_office(title, description, model=None):
         description=description,
         created_at=now,
         model=model,
+        project=project,
     )
 
     return {
@@ -949,6 +1007,7 @@ def create_task_in_office(title, description, model=None):
         "created_at": now,
         "updated_at": now,
         "model": model,
+        "project": project,
     }
 
 
@@ -964,7 +1023,8 @@ def duplicate_task_in_office(task_id, model=_KEEP):
         model = original.get("model")
     now = datetime.now(timezone.utc).isoformat()
     new_id = create_task(title=original["title"], description=original["description"],
-                         created_at=now, model=model, duplicated_from=task_id)
+                         created_at=now, model=model, duplicated_from=task_id,
+                         project=original.get("project"))
     try:
         logger.warning("task_duplicated task_id=%s new_task_id=%s model=%s",
                        task_id, new_id, model or "default")
@@ -1054,7 +1114,7 @@ class TaskNotEditableError(Exception):
         super().__init__(f"Task cannot be edited from status '{status}'")
 
 
-def edit_task_in_office(task_id, title=None, description=None, model=_KEEP):
+def edit_task_in_office(task_id, title=None, description=None, model=_KEEP, project=_KEEP):
     """Edit title/description/model of a pending or failed task. Returns the task.
 
     model=None goes back to the default model; leave it out to keep the current one.
@@ -1065,6 +1125,8 @@ def edit_task_in_office(task_id, title=None, description=None, model=_KEEP):
               if v is not None}
     if model is not _KEEP:
         fields["model"] = model
+    if project is not _KEEP:
+        fields["project"] = project
     if get_task(task_id) is None:
         raise TaskNotFoundError("Task not found")
     if not edit_task(task_id, fields, datetime.now(timezone.utc).isoformat()):

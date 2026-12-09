@@ -16,6 +16,8 @@ services:
       - ./logs:/app/logs
       - ./workspace:/app/workspace
       - ./sandbox_results:/app/sandbox_results
+      # Existing projects tasks can work on (S7-01). Read-only: changes go to workspace/.
+      - ./projects:/app/projects:ro
 
     env_file:
       - .env

@@ -760,4 +760,50 @@ estados vermelhos foram conferidos simulando a resposta no navegador: "Backup ol
 "No backup yet". Achado no teste: o rótulo saía maior que os outros (`font:inherit` do botão);
 corrigido.
 
+## Sprint 7: trabalhar em projetos reais
+Hoje o Astro é um gerador de funções: o engenheiro recebe só o texto da tarefa, escreve um
+arquivo solto (`workspace/task_<id>/engenheiro.py`) e o sandbox só tem pytest. Um projeto real
+(ex.: monitor de romaneios, ~1.300 linhas com pandas, streamlit e openpyxl) precisa que o agente
+leia e altere os arquivos que já existem e que a suíte do próprio projeto rode com as
+dependências dele.
+
+### S7-01: tarefa num projeto existente
+Critérios de aceite:
+- Cada pasta em `projects/` (`ASTRO_PROJECTS_DIR`) é um projeto. `GET /projects` lista `name`,
+  `files`, `size`, `has_requirements` e `has_tests`. Pastas de ferramenta (`.git`, `.venv`,
+  `__pycache__`, `node_modules`...) e arquivos que não são texto ficam de fora.
+- `POST /tasks` e `PATCH /tasks/{id}` aceitam `project`; projeto inexistente: 422
+  `project_not_found` com a lista dos projetos. `""`/`null` no PATCH tira o projeto. Duplicar
+  mantém o projeto.
+- Na tarefa com projeto, o engenheiro recebe os arquivos do projeto (os citados no título e na
+  descrição primeiro, depois requirements/README, código e testes) até
+  `ASTRO_PROJECT_CONTEXT_CHARS` (padrão 16000); os que não cabem são listados pelo nome. Só o
+  engenheiro recebe o projeto.
+- A resposta vem como `### FILE: caminho/relativo` + bloco com o arquivo completo. O Astro copia o
+  projeto para `workspace/task_<id>/project/` (`project_2`... nas correções), grava os arquivos
+  alterados e novos e escreve `project.diff`. O projeto original nunca é alterado (montado
+  `:ro` no container). Caminhos absolutos, com `..` ou em pastas de ferramenta são ignorados.
+  Log `project_context ...` e `project_changes ... created=... modified=...`.
+- A checagem de eco compara a resposta com a tarefa, não com os arquivos do projeto (o engenheiro
+  repete arquivos inteiros de propósito); a correção pede o mesmo formato `### FILE:`.
+- Ainda sem pytest na tarefa com projeto (S7-03) e sem campo no painel (S7-02).
+
+Teste real: pendente (copiar o monitor de romaneios para `projects/` e recriar o container com
+`docker compose up -d` para montar a pasta).
+
+### S7-02 (próxima): projeto no painel
+- Formulário de nova tarefa e edição com a escolha do projeto (`GET /projects`).
+- Detalhe da tarefa mostra o projeto, os arquivos alterados/novos e o diff, com *Download*.
+
+### S7-03 (próxima): sandbox por projeto e a suíte do projeto
+- O sandbox recebe a cópia `project[_n]/` e roda `pytest` na raiz dela (a suíte do projeto + os
+  testes novos), com o mesmo isolamento (sem rede, só leitura, limites).
+- Dependências: imagem do sandbox construída com o `requirements.txt` do projeto (rede só no
+  `docker build`, nunca na execução). Resultado e correção por pytest iguais às tarefas soltas.
+
+### S7-04 (próxima): modelo e contexto para projeto
+- Modelo e limites por tarefa com projeto: 7b ou maior (ou `AI_PROVIDER=openai`),
+  `OLLAMA_MAX_TOKENS` e `OLLAMA_NUM_CTX` maiores, com `ASTRO_PROJECT_CONTEXT_CHARS` ajustado ao
+  contexto do modelo (aviso quando o contexto do projeto passar do `num_ctx`).
+
 ## Próximas (ideias)

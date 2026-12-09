@@ -32,6 +32,7 @@ from app.core.task_report import build_task_report, final_code
 from app.core.quality import compare_task_family, get_quality
 from app.memory.backup import backup_database, backup_status, describe
 from app.core.sandbox_tests import sandbox_health
+from app.core.projects import list_projects, project_path
 from app.core.dashboard import (
     get_dashboard_activity,
     get_dashboard_agents,
@@ -149,6 +150,16 @@ def ai_health_check(model: str | None = Query(default=None, max_length=100)):
     return check_ai_provider(model=(model or "").strip() or None)
 
 
+def _validate_task_project(project):
+    """422 when a task points to a project folder that does not exist (S7-01)."""
+    if project is not None and project_path(project) is None:
+        raise HTTPException(status_code=422, detail={
+            "code": "project_not_found",
+            "message": f"Project '{project}' is not a folder in ASTRO_PROJECTS_DIR.",
+            "projects": [item["name"] for item in list_projects()],
+        })
+
+
 def _validate_task_model(model):
     """422 when a task asks for a model this office cannot run (S6-25)."""
     if model is None:
@@ -216,12 +227,20 @@ def office_plan():
 
 @router.post("/tasks")
 def create_task(request: TaskRequest):
+    _validate_task_project(request.project)
     _validate_task_model(request.model)
     return create_task_in_office(
         title=request.title,
         description=request.description,
         model=request.model,
+        project=request.project,
     )
+
+
+@router.get("/projects")
+def list_projects_endpoint():
+    """Existing projects a task can work on (folders in ASTRO_PROJECTS_DIR)."""
+    return list_projects()
 
 
 def _with_queue_position(task, positions, progress=None, pytest=None, waits=None):
@@ -281,6 +300,9 @@ def edit_task_endpoint(task_id: int, request: TaskEditRequest):
     if request.changes_model:
         _validate_task_model(request.model)
         extra["model"] = request.model
+    if request.changes_project:
+        _validate_task_project(request.project)
+        extra["project"] = request.project
     try:
         task = edit_task_in_office(task_id, request.title, request.description, **extra)
     except TaskNotFoundError as error:
