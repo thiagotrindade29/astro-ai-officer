@@ -193,7 +193,7 @@ Veja `.env.example`. Principais:
 | `QWEN_API_KEY` / `QWEN_MODEL` | — / `qwen3.7-plus` | Qwen pelo Alibaba Cloud Model Studio (API compatível com a OpenAI, `QWEN_BASE_URL` padrão em Singapura) |
 | `QWEN_MAX_TOKENS` / `QWEN_TIMEOUT` / `QWEN_THINKING` | `8192` / `600` / (padrão do modelo) | Limites da chamada; `QWEN_THINKING=true/false` liga ou desliga o raciocínio |
 | `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` | — / `nvidia/nemotron-3-ultra-550b-a55b:free` | OpenRouter: modelos grátis (`:free`, 50 chamadas/dia ou 1000 depois de US$ 10 em créditos) e, na mesma chave, pagos (ex.: `qwen/qwen3-coder`) |
-| `OPENROUTER_FALLBACKS` / `OPENROUTER_MAX_TOKENS` / `OPENROUTER_TIMEOUT` | `google/gemma-4-31b-it:free,openrouter/free` / `8192` / `600` | Modelos tentados na mesma chamada se o primeiro estiver lotado (`none` desliga); limites da chamada |
+| `OPENROUTER_FALLBACKS` / `OPENROUTER_MAX_TOKENS` / `OPENROUTER_TIMEOUT` | `nvidia/nemotron-3.5-super-vl:free,openrouter/free` / `8192` / `600` | Modelos tentados na mesma chamada se o primeiro estiver lotado (`none` desliga); limites da chamada |
 | `ASTRO_AI_BUDGET_USD` | (vazio = sem teto) | Teto de gasto mensal das chamadas pagas (`qwen` e `openrouter`, com o custo informado pelo OpenRouter). Aviso no log a partir de 80%; em 100% as chamadas falham com `PROVIDER_BUDGET_EXCEEDED`. Consumo em `GET /ai/usage` |
 | `ANTHROPIC_FALLBACKS` | `true` | Se o modelo recusar, o servidor tenta outro na mesma chamada (Opus 5.5 e Sonnet 5.5) |
 | `ASTRO_SANDBOX_TESTS` | `false` (o Compose liga) | Envia o código Python ao sandbox |
