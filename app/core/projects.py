@@ -250,11 +250,34 @@ def _ignore(directory, names):
     return [name for name in names if name in SKIP_DIRS]
 
 
+def runnable_test_file(relative):
+    """test_*.py or *_test.py: a file pytest collects on its own (S7-10)."""
+    file_name = PurePosixPath(relative).name
+    return file_name.endswith(".py") and (
+        file_name.startswith("test_") or file_name.endswith("_test.py"))
+
+
+def build_baseline(task_id, name, applied_dir, test_files):
+    """workspace/task_<id>/baseline/: the ORIGINAL project plus the task's new or changed test
+    files (S7-10). If those tests also pass here, they do not cover the change."""
+    root = project_path(name)
+    if root is None:
+        raise ValueError("project not found")
+    target = Path(os.getenv("ASTRO_WORKSPACE_DIR", "workspace")) / f"task_{task_id}" / "baseline"
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(root, target, ignore=_ignore, symlinks=False)
+    for relative in test_files:
+        destination = target / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(Path(applied_dir) / relative, destination)
+    return target
+
+
 def apply_project_changes(task_id, name, response):
     """Copy the project to workspace/task_<id>/project[_n]/ and write the changed files.
 
-    Returns {"dir", "diff", "created", "modified", "tests_changed"} or None when the response has no
-    `### FILE:` blocks. The original project is never touched.
+    Returns {"dir", "diff", "created", "modified", "tests_changed", "tests_touched"}, or None
+    when the response has no `### FILE:` blocks. The original project is never touched.
     """
     if isinstance(task_id, bool) or not isinstance(task_id, int) or task_id < 1:
         raise ValueError("task_id must be a positive integer")
@@ -309,4 +332,5 @@ def apply_project_changes(task_id, name, response):
         logger.warning("project_tests_changed task_id=%s project=%s files=%s", task_id, name,
                        ",".join(f"{path}:{count}" for path, count in tests_changed.items()))
     return {"dir": target, "diff": diff_path, "created": created, "modified": modified,
-            "tests_changed": tests_changed}
+            "tests_changed": tests_changed,
+            "tests_touched": [path for path in created + modified if is_test_file(path)]}

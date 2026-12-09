@@ -148,8 +148,9 @@ def _orchestrate(office, sandbox_results, engineer_answers):
 
     results = iter(sandbox_results)
 
-    def sandbox(task_id, project_dir):
-        tested.append(Path(project_dir).name)
+    def sandbox(task_id, project_dir, tests=None):
+        tested.append(Path(project_dir).name if tests is None
+                      else (Path(project_dir).name, tuple(tests)))
         return next(results)
 
     env = {"AI_PROVIDER": "ollama", "OLLAMA_CORRECTION_ENABLED": "true"}
@@ -215,13 +216,58 @@ def test_changing_an_existing_test_needs_a_human_even_when_pytest_passes(office)
     assert storage.get_task(task_id)["status"] == "completed"
 
 
-def test_only_adding_tests_does_not_need_a_human(office):
+EXTENDED = SUITE + "\n\ndef test_normal():\n    assert status(1) == 'NORMAL'\n"
+
+
+def test_only_adding_tests_that_see_the_change_does_not_need_a_human(office):
     passed = {"status": "passed", "summary": "2 passed", "output": ""}
-    extended = SUITE + "\n\ndef test_normal():\n    assert status(1) == 'NORMAL'\n"
-    task_id, result, _prompts, _tested = _orchestrate(
-        office, [passed], [_answer_files(SERVICES_OK, extended)])
+    on_original = {"status": "failed", "summary": "1 failed", "output": ""}
+    task_id, result, _prompts, tested = _orchestrate(
+        office, [passed, on_original], [_answer_files(SERVICES_OK, EXTENDED)])
+    assert tested == ["project", ("baseline", ("tests/test_services.py",))]
     assert "decision" not in result
     assert storage.get_task(task_id)["needs_human_reason"] is None
+
+    # S7-10: the baseline is the ORIGINAL project plus the new test file
+    baseline = office / "workspace" / f"task_{task_id}" / "baseline"
+    assert (baseline / "services.py").read_text(encoding="utf-8") == SERVICES_BAD
+    assert (baseline / "tests" / "test_services.py").read_text(encoding="utf-8") == EXTENDED
+
+
+def test_new_tests_that_also_pass_on_the_original_need_a_human(office):
+    passed = {"status": "passed", "summary": "2 passed", "output": ""}
+    task_id, result, _prompts, _tested = _orchestrate(
+        office, [passed, passed], [_answer_files(SERVICES_OK, EXTENDED)])
+    assert result["decision"]["code"] == "PROJECT_TESTS_NOT_COVERING"
+    reason = storage.get_task(task_id)["needs_human_reason"]
+    assert "também passam no projeto original" in reason and "tests/test_services.py" in reason
+    assert storage.get_task(task_id)["status"] == "completed"
+
+
+def test_no_baseline_without_new_tests_or_when_the_suite_failed(office):
+    passed = {"status": "passed", "summary": "1 passed", "output": ""}
+    _task_id, result, _prompts, tested = _orchestrate(office, [passed], [_answer(SERVICES_OK)])
+    assert tested == ["project"] and "decision" not in result
+
+    failed = {"status": "failed", "summary": "1 failed", "output": ""}
+    _task_id, result, _prompts, tested = _orchestrate(
+        office, [failed, failed],
+        [_answer_files(SERVICES_BAD, EXTENDED), _answer_files(SERVICES_BAD, EXTENDED)])
+    assert all(isinstance(name, str) for name in tested)  # no baseline run
+    assert result["decision"]["code"] == "SANDBOX_TESTS_FAILED"
+
+
+def test_runner_runs_only_the_requested_test_files_on_the_baseline(dirs):
+    root = _project(dirs[0] / "task_7" / "baseline", services=SERVICES_BAD)
+    (root / "tests" / "test_new.py").write_text(
+        "from services import status\n\n\ndef test_normal():\n    assert status(1) == 'NORMAL'\n",
+        encoding="utf-8")
+    result = _request(dirs, {"project": "baseline", "tests": ["tests/test_new.py"]})
+    assert result["status"] == "passed" and "1 passed" in result["summary"]  # suite skipped
+
+    for bad in (["../x/test_a.py"], ["tests/helpers.py"], "tests/test_new.py", [],
+                ["/abs/test_a.py"], ["tests//test_a.py"]):
+        assert _request(dirs, {"project": "baseline", "tests": bad})["status"] == "error"
 
 
 def test_is_test_file():

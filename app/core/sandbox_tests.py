@@ -92,21 +92,26 @@ def _project_wait_seconds():
         return _DEFAULT_PROJECT_WAIT_SECONDS
 
 
-def request_project_tests(task_id, project_dir):
-    """Write task_<id>.request asking for the suite of a project copy (S7-03)."""
+def request_project_tests(task_id, project_dir, tests=None):
+    """Write task_<id>.request asking for the suite of a project copy (S7-03), or only the
+    given test files (S7-10)."""
     directory = _results_dir()
     directory.mkdir(parents=True, exist_ok=True)
     (directory / f"task_{task_id}.json").unlink(missing_ok=True)
     partial = directory / f"task_{task_id}.request.partial"
-    partial.write_text(json.dumps({"project": Path(project_dir).name}), encoding="utf-8")
+    payload = {"project": Path(project_dir).name}
+    if tests:
+        payload["tests"] = list(tests)
+    partial.write_text(json.dumps(payload), encoding="utf-8")
     os.replace(partial, directory / f"task_{task_id}.request")
 
 
-def run_sandbox_project_tests(task_id, project_dir):
-    """Run the project's pytest suite on workspace/task_<id>/project[_n]. None when disabled."""
+def run_sandbox_project_tests(task_id, project_dir, tests=None):
+    """Run the project's pytest suite on workspace/task_<id>/project[_n] (or only `tests`,
+    S7-10). None when disabled."""
     if not sandbox_enabled() or project_dir is None:
         return None
-    request_project_tests(task_id, project_dir)
+    request_project_tests(task_id, project_dir, tests)
     result = wait_for_result(task_id, timeout=_project_wait_seconds())
     logger.warning(
         "sandbox_tests task_id=%s file=%s status=%s summary=%s",

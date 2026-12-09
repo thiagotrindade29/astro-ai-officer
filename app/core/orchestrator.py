@@ -25,7 +25,8 @@ from app.core.code_artifacts import save_engineer_code
 from app.core.quality_checks import check_quality, issue_lines
 from app.core.sandbox_tests import run_sandbox_project_tests, run_sandbox_tests
 from app.core.projects import (
-    PROJECT_ANSWER_FORMAT, apply_project_changes, effective_model, project_context,
+    PROJECT_ANSWER_FORMAT, apply_project_changes, build_baseline, effective_model,
+    project_context, runnable_test_file,
     project_limits, CHARS_PER_TOKEN, HOSTED_PROVIDERS, provider_override, task_provider,
 )
 from app.providers.health import check_ai_provider
@@ -151,7 +152,7 @@ def _apply_project_answer(task_id, project, response):
         logger.warning("project_changes_missing task_id=%s project=%s", task_id, project)
         return None
     # The latest copy is the one that counts (a pytest correction writes a new one).
-    _tests_changed[task_id] = applied.get("tests_changed") or {}
+    _last_applied[task_id] = applied
     with _pytest_lock:
         _pytest_running[task_id] = datetime.now(timezone.utc).isoformat()
     try:
@@ -164,7 +165,7 @@ def _apply_project_answer(task_id, project, response):
             _pytest_running.pop(task_id, None)
 
 
-_tests_changed = {}
+_last_applied = {}  # task_id -> the last apply_project_changes result of this run
 
 
 def _tests_changed_decision(task_id):
@@ -173,7 +174,7 @@ def _tests_changed_decision(task_id):
 
     Returns {"decision", "code", "reason"} or None.
     """
-    changed = _tests_changed.pop(task_id, None)
+    changed = (_last_applied.get(task_id) or {}).get("tests_changed")
     if not changed:
         return None
     code = "PROJECT_TESTS_CHANGED"
@@ -190,6 +191,51 @@ def _tests_changed_decision(task_id):
         logger.warning("needs_human_save_failed task_id=%s", task_id)
     logger.warning("quality_decision task_id=%s code=%s decision=%s files=%s",
                    task_id, code, decision, ",".join(changed))
+    return {"decision": decision, "code": code, "reason": reason}
+
+
+def _baseline_decision(task_id, task, executions):
+    """S7-10: run the task's new or changed test files on the ORIGINAL project. If they all
+    pass there too, they do not detect the change: NEEDS_HUMAN. Only after the final copy
+    passed its suite. Never raises.
+
+    Returns {"decision", "code", "reason"} or None.
+    """
+    try:
+        applied = _last_applied.get(task_id)
+        engineer = next(
+            (item for item in reversed(executions)
+             if item["agent_id"] == "software_engineer" and item.get("sandbox_tests")),
+            None,
+        )
+        if (not applied or not task.get("project") or engineer is None
+                or engineer["sandbox_tests"].get("status") != "passed"):
+            return None
+        touched = applied.get("tests_touched") or []
+        runnable = [path for path in touched if runnable_test_file(path)]
+        if not runnable:
+            return None
+        baseline = build_baseline(task_id, task["project"], applied["dir"], touched)
+        result = run_sandbox_project_tests(task_id, baseline, tests=runnable)
+    except Exception:
+        logger.warning("baseline_tests_failed task_id=%s", task_id)
+        return None
+    status = (result or {}).get("status")
+    logger.warning("baseline_tests task_id=%s files=%s status=%s summary=%s", task_id,
+                   ",".join(runnable), status, (result or {}).get("summary", ""))
+    if status != "passed":
+        return None  # failed/error on the original: the new tests do see the change
+    code = "PROJECT_TESTS_NOT_COVERING"
+    try:
+        decision, reason = decide("quality", code)
+    except Exception:
+        decision, reason = NEEDS_HUMAN, "Decision could not be evaluated."
+    reason = f"{reason} Arquivos: {', '.join(runnable)}."
+    try:
+        set_task_needs_human(task_id, reason)
+    except Exception:
+        logger.warning("needs_human_save_failed task_id=%s", task_id)
+    logger.warning("quality_decision task_id=%s code=%s decision=%s", task_id, code, decision)
     return {"decision": decision, "code": code, "reason": reason}
 
 
@@ -601,7 +647,7 @@ def _orchestrate_task(task_id):
     task = get_task(task_id)
     if task is None:
         raise TaskNotFoundError("Task not found")
-    _tests_changed.pop(task_id, None)  # left over from a run that failed midway
+    _last_applied.pop(task_id, None)  # left over from a run that failed midway
 
     plan = create_execution_plan(task)
     now = datetime.now(timezone.utc).isoformat()
@@ -830,9 +876,11 @@ def _orchestrate_task(task_id):
     plan["updated_at"] = completed_at
 
     decision = _sandbox_decision(task_id, executions)
-    tests_decision = _tests_changed_decision(task_id)
     if decision is None:
-        decision = tests_decision
+        decision = _tests_changed_decision(task_id)
+    if decision is None:
+        decision = _baseline_decision(task_id, current_task, executions)
+    _last_applied.pop(task_id, None)
     if decision is None:
         try:
             # A new run without pytest failures clears any stale flag.

@@ -8,6 +8,9 @@ Protocol (shared folder RESULTS_DIR):
   Astro writes   task_<id>.request  -> {"file": "engenheiro.py"}
                                     or {"project": "project_2"}  (S7-03: the whole
                                        project copy, with its own test suite)
+                                    or {"project": "baseline", "tests": ["tests/test_x.py"]}
+                                       (S7-10: only those files, on the original project
+                                       plus the new tests)
   Runner writes  task_<id>.json     -> {"status": ..., "summary": ..., "output": ...}
 and removes the request.
 """
@@ -34,7 +37,10 @@ OUTPUT_LIMIT = 2000
 _REQUEST = re.compile(r"^task_([1-9]\d{0,8})\.request$")
 _CODE_FILE = re.compile(r"^engenheiro(?:_\d{1,2})?\.py$")
 _HAS_TEST = re.compile(r"^\s*def\s+test_\w*\s*\(", re.MULTILINE)
-_PROJECT_DIR = re.compile(r"^project(?:_\d{1,2})?$")
+_PROJECT_DIR = re.compile(r"^(?:project(?:_\d{1,2})?|baseline)$")
+# S7-10: test files to run instead of the whole suite (relative to the project root)
+_TEST_FILE = re.compile(r"^(?:[A-Za-z0-9_.-]+/)*(?:test_[A-Za-z0-9_]*|[A-Za-z0-9_]+_test)\.py$")
+MAX_TEST_FILES = 20
 _REQUIREMENT = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 _SKIP_DIRS = {".git", ".venv", "venv", "env", "node_modules", "__pycache__",
               ".pytest_cache", ".mypy_cache", ".tox"}
@@ -114,8 +120,22 @@ def _has_project_tests(project_dir):
     return False
 
 
-def run_project_tests(project_dir, timeout=PROJECT_TEST_TIMEOUT):
-    """Run the project's own pytest suite on a throwaway copy of project_dir. Never raises."""
+def _valid_test_files(test_files):
+    """The list when every entry is a safe relative test_*.py / *_test.py path, else None."""
+    if (not isinstance(test_files, list) or not test_files
+            or len(test_files) > MAX_TEST_FILES):
+        return None
+    for name in test_files:
+        if (not isinstance(name, str) or not _TEST_FILE.match(name)
+                or any(part in ("", ".", "..") for part in name.split("/"))):
+            return None
+    return test_files
+
+
+def run_project_tests(project_dir, timeout=PROJECT_TEST_TIMEOUT, test_files=None):
+    """Run the project's own pytest suite on a throwaway copy of project_dir. Never raises.
+
+    test_files: run only these (validated by handle_request) instead of the whole suite."""
     if not project_dir.is_dir():
         return {"status": "error", "summary": "cópia do projeto não encontrada", "output": ""}
     missing = missing_requirements(project_dir)
@@ -141,7 +161,8 @@ def run_project_tests(project_dir, timeout=PROJECT_TEST_TIMEOUT):
         env["PYTHONPATH"] = str(root)  # tests import the project's modules from the root
         try:
             completed = subprocess.run(
-                [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"],
+                [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                 *(test_files or [])],
                 cwd=root, env=env, stdin=subprocess.DEVNULL,
                 capture_output=True, text=True, timeout=timeout,
             )
@@ -175,8 +196,13 @@ def handle_request(request_path, workspace_dir=WORKSPACE_DIR, results_dir=RESULT
         file_name, project = "", None
     task_dir = workspace_dir / f"task_{task_id}"
     if project is not None:
-        if isinstance(project, str) and _PROJECT_DIR.match(project):
-            result = run_project_tests(task_dir / project, timeout=project_timeout)
+        test_files = request.get("tests")
+        if test_files is not None:
+            test_files = _valid_test_files(test_files)
+        if (isinstance(project, str) and _PROJECT_DIR.match(project)
+                and (test_files is not None or request.get("tests") is None)):
+            result = run_project_tests(task_dir / project, timeout=project_timeout,
+                                       test_files=test_files)
         else:
             result = {"status": "error", "summary": "pedido inválido", "output": ""}
     elif not isinstance(file_name, str) or not _CODE_FILE.match(file_name):

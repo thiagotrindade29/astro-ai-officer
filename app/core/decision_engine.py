@@ -27,6 +27,9 @@ def decide(category, code):
         if code == "PROJECT_TESTS_CHANGED":
             return NEEDS_HUMAN, ("O engenheiro alterou ou apagou linhas de testes que já "
                                  "existiam no projeto; confira o diff antes de aplicar.")
+        if code == "PROJECT_TESTS_NOT_COVERING":
+            return NEEDS_HUMAN, ("Os testes novos também passam no projeto original, sem a "
+                                 "mudança: eles não provam o que foi pedido.")
 
     if category == "provider":
         if code == "PROVIDER_TIMEOUT":

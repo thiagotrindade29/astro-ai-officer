@@ -953,4 +953,26 @@ Critérios de aceite:
   pytest também falhou, vale a decisão do pytest.
 - A instrução de formato do projeto diz ao engenheiro para só acrescentar testes.
 
+### S7-10: testes novos que passam no projeto original pedem revisão
+Na tarefa 56 (desempate por Kg e por nome em `summarize_by_carrier`) o código estava certo e o
+sandbox deu `103 passed`, mas os 2 testes novos também passavam no `core.py` antigo: o
+`groupby` já devolve as transportadoras em ordem alfabética, e os nomes escolhidos pelo modelo
+(`T_HIGH_KG` antes de `T_LOW_KG`) coincidiam com a ordem esperada. Um teste que passa sem a
+mudança não prova a mudança.
+
+Critérios de aceite:
+- Depois que a cópia final passa na suíte, os arquivos de teste novos ou alterados pela tarefa
+  (`test_*.py`, `*_test.py`) rodam numa cópia `workspace/task_<id>/baseline/`: o projeto
+  ORIGINAL mais esses arquivos. O sandbox aceita `{"project": "baseline", "tests": [...]}` e
+  roda só os arquivos pedidos (caminhos relativos validados, no máximo 20).
+- Se todos passarem no original, a tarefa fica `completed` com `needs_human_reason` ("Os testes
+  novos também passam no projeto original, sem a mudança...") e a decisão
+  `PROJECT_TESTS_NOT_COVERING`. Se algum falhar no original, nada muda.
+- Não roda sem testes novos, nem quando a suíte falhou ou os testes antigos foram alterados
+  (essas decisões vêm antes).
+
+Teste real (sem gastar chamadas do modelo): a tarefa 56 reproduzida no sandbox, com o projeto
+de antes da mudança. Os testes do modelo deram `21 passed` (seria sinalizada); com o teste de Kg
+corrigido (`A_LEVE` 5 kg, `Z_PESADA` 10 kg), `1 failed` (sem aviso).
+
 ## Próximas (ideias)
