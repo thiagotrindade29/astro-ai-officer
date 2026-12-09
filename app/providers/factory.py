@@ -1,6 +1,7 @@
 
 import os
 
+from app.providers import anthropic_provider
 from app.providers import mock_provider
 from app.providers import openai_provider
 from app.providers import ollama_provider
@@ -8,7 +9,7 @@ from app.agents.errors import ProviderConfigurationFailure
 
 
 def get_provider(name=None):
-    """The provider function for name (mock/ollama/openai); None uses AI_PROVIDER."""
+    """The provider function for name (mock/ollama/openai/anthropic); None uses AI_PROVIDER."""
     provider_name = (name or os.getenv("AI_PROVIDER", "mock")).lower()
 
     if provider_name == "mock":
@@ -19,6 +20,9 @@ def get_provider(name=None):
 
     if provider_name == "ollama":
         return ollama_provider.generate_response
+
+    if provider_name == "anthropic":
+        return anthropic_provider.generate_response
 
     raise ProviderConfigurationFailure(
         "The configured AI provider is not supported.",

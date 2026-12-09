@@ -4,3 +4,9 @@
 #   pandas
 #   openpyxl
 #   streamlit
+
+# projects/romaneios
+streamlit>=1.40
+pandas>=2.2
+openpyxl>=3.1
+xlrd>=2.0

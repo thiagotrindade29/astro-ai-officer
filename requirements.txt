@@ -5,3 +5,4 @@ pydantic
 pydantic-settings
 langgraph
 openai
+anthropic>=2.19

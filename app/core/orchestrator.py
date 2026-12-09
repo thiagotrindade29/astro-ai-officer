@@ -26,7 +26,7 @@ from app.core.quality_checks import check_quality, issue_lines
 from app.core.sandbox_tests import run_sandbox_project_tests, run_sandbox_tests
 from app.core.projects import (
     PROJECT_ANSWER_FORMAT, apply_project_changes, effective_model, project_context,
-    project_limits, CHARS_PER_TOKEN, provider_override, task_provider,
+    project_limits, CHARS_PER_TOKEN, HOSTED_PROVIDERS, provider_override, task_provider,
 )
 from app.providers.health import check_ai_provider
 
@@ -125,9 +125,9 @@ def _agent_options(task):
 
 def _checks_and_corrects(task):
     """Quality checks and correction rounds: on Ollama, and on any real provider for a
-    project task (S7-05: project tasks on OpenAI also get the pytest correction)."""
+    project task (S7-05/S7-06: project tasks on OpenAI or Claude also get the pytest correction)."""
     provider = task_provider(task)
-    return provider == "ollama" or (bool(task.get("project")) and provider == "openai")
+    return provider == "ollama" or (bool(task.get("project")) and provider in HOSTED_PROVIDERS)
 
 
 def _provider_kwargs(task):

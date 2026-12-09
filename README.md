@@ -136,7 +136,10 @@ falhar, o engenheiro tem uma rodada de correção (nova cópia `project_2`).
 Na CPU o Ollama não dá conta de um projeto inteiro (medido: um prompt de ~8 mil tokens no 7b
 passou de 15 min). Para mandar só as tarefas com projeto para a OpenAI, deixando as outras no
 Ollama, ponha no `.env` `ASTRO_PROJECT_PROVIDER=openai` e `OPENAI_API_KEY=...` e rode
-`docker compose up -d`.
+`docker compose up -d`. Para usar o Claude, ponha `ASTRO_PROJECT_PROVIDER=anthropic` e
+`ANTHROPIC_API_KEY=...` (opcional: `ANTHROPIC_MODEL=claude-sonnet-5-5`, mais barato) e rode
+`docker compose build astro-office; docker compose up -d`. O Claude lê até 1 milhão de tokens:
+suba `ASTRO_PROJECT_CONTEXT_CHARS` (ex.: `300000`) para o projeto entrar inteiro.
 
 As dependências do projeto precisam estar na imagem do sandbox (ele não tem rede):
 
@@ -177,18 +180,21 @@ Veja `.env.example`. Principais:
 
 | Variável | Padrão | Uso |
 |---|---|---|
-| `AI_PROVIDER` | `mock` | `mock`, `ollama` ou `openai` |
+| `AI_PROVIDER` | `mock` | `mock`, `ollama`, `openai` ou `anthropic` |
 | `OLLAMA_URL` | `http://localhost:11434` | No Docker com Ollama no Windows: `http://host.docker.internal:11434` |
 | `OLLAMA_MODEL` | `qwen2.5-coder:3b` | Modelo do Ollama (um maior, como `qwen2.5-coder:7b`, erra menos testes; é mais lento) |
 | `OLLAMA_TIMEOUT` / `OLLAMA_MAX_TOKENS` / `OLLAMA_NUM_CTX` | `600` / `1200` / `8192` | Limites da chamada |
 | `OLLAMA_CORRECTION_ENABLED` | `false` | Liga as rodadas de correção (qualidade e pytest) |
 | `OPENAI_API_KEY` / `OPENAI_MODEL` | — / `gpt-5.5` | Só com `AI_PROVIDER=openai` |
+| `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` | — / `claude-opus-5-5` | Claude, com `AI_PROVIDER=anthropic` ou `ASTRO_PROJECT_PROVIDER=anthropic` (`claude-sonnet-5-5` custa metade) |
+| `ANTHROPIC_EFFORT` / `ANTHROPIC_MAX_TOKENS` / `ANTHROPIC_TIMEOUT` | `high` / `16000` / `600` | Esforço de raciocínio (`low` a `max`); o raciocínio conta no limite de tokens (vale o maior entre este e o da tarefa) |
+| `ANTHROPIC_FALLBACKS` | `true` | Se o modelo recusar, o servidor tenta outro na mesma chamada (Opus 5.5 e Sonnet 5.5) |
 | `ASTRO_SANDBOX_TESTS` | `false` (o Compose liga) | Envia o código Python ao sandbox |
 | `ASTRO_SANDBOX_WAIT_SECONDS` | `60` | Espera máxima pelo resultado do sandbox |
 | `ASTRO_SANDBOX_PROJECT_WAIT_SECONDS` | `180` | Espera pela suíte de um projeto (no sandbox: `SANDBOX_PROJECT_TEST_TIMEOUT`, `120`) |
 | `ASTRO_PROJECTS_DIR` | `projects` | Pasta dos projetos existentes |
-| `ASTRO_PROJECT_PROVIDER` | (vazio = `AI_PROVIDER`) | Provedor das tarefas com projeto (`openai`, `ollama`, `mock`); as outras continuam no `AI_PROVIDER` |
-| `ASTRO_PROJECT_MODEL` | (vazio = `OLLAMA_MODEL` / `OPENAI_MODEL`) | Modelo das tarefas com projeto (ex.: `qwen2.5-coder:7b` ou `gpt-5.5`). Na OpenAI o modelo do Ollama escolhido na tarefa é ignorado |
+| `ASTRO_PROJECT_PROVIDER` | (vazio = `AI_PROVIDER`) | Provedor das tarefas com projeto (`openai`, `anthropic`, `ollama`, `mock`); as outras continuam no `AI_PROVIDER` |
+| `ASTRO_PROJECT_MODEL` | (vazio = `OLLAMA_MODEL` / `OPENAI_MODEL` / `ANTHROPIC_MODEL`) | Modelo das tarefas com projeto (ex.: `qwen2.5-coder:7b`, `gpt-5.5` ou `claude-sonnet-5-5`). Na OpenAI e no Claude o modelo do Ollama escolhido na tarefa é ignorado |
 | `ASTRO_PROJECT_NUM_CTX` / `ASTRO_PROJECT_MAX_TOKENS` / `ASTRO_PROJECT_TIMEOUT` | `32768` / `4096` / `3600` | Limites das chamadas de uma tarefa com projeto (no lugar dos `OLLAMA_*`; `MAX_TOKENS` vale também para a OpenAI) |
 | `ASTRO_PROJECT_CONTEXT_CHARS` | (calculado) | Quanto do projeto entra no contexto; sem valor: `(NUM_CTX - MAX_TOKENS - 2000) × 3` = 80016 caracteres |
 | `OPENAI_MAX_TOKENS` | `1000` | Tamanho máximo da resposta da OpenAI nas tarefas sem projeto |

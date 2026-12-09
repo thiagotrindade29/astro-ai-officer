@@ -72,7 +72,9 @@ def project_limits():
     }
 
 
-PROVIDERS = ("mock", "ollama", "openai")
+PROVIDERS = ("mock", "ollama", "openai", "anthropic")
+# Hosted providers: a task's own model is an Ollama name, meaningless to them.
+HOSTED_PROVIDERS = ("openai", "anthropic")
 
 
 def project_provider():
@@ -95,10 +97,10 @@ def task_provider(task):
 
 
 def effective_model(task):
-    """The model a task runs with: its own (an Ollama name, so not on OpenAI), else
+    """The model a task runs with: its own (an Ollama name, so not on OpenAI or Claude), else
     ASTRO_PROJECT_MODEL for a project task, else None (the provider's default)."""
     task = task or {}
-    if task.get("model") and task_provider(task) != "openai":
+    if task.get("model") and task_provider(task) not in HOSTED_PROVIDERS:
         return task["model"]
     if task.get("project"):
         return (os.getenv("ASTRO_PROJECT_MODEL") or "").strip() or None

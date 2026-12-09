@@ -4,6 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 from app.agents.registry import get_agent
+from app.providers.anthropic_provider import default_model as anthropic_default_model
 from app.providers.factory import get_provider
 from app.memory.storage import create_execution, finish_execution
 from app.agents.errors import (
@@ -39,7 +40,7 @@ def run_agent(
     """model: the task's own Ollama model (S6-25); None uses OLLAMA_MODEL.
 
     limits: {"num_ctx", "max_tokens"} for this call (S7-04, project tasks); None keeps
-    the provider's settings. provider: mock/ollama/openai for this call (S7-05, project
+    the provider's settings. provider: mock/ollama/openai/anthropic for this call (S7-05, project
     tasks with ASTRO_PROJECT_PROVIDER); None uses AI_PROVIDER.
     """
     task_model = model
@@ -89,6 +90,8 @@ def run_agent(
     model = (
         task_model or os.getenv("OPENAI_MODEL", "gpt-5.5")
         if provider_name == "openai"
+        else task_model or anthropic_default_model()
+        if provider_name == "anthropic"
         else task_model or os.getenv("OLLAMA_MODEL", "qwen2.5-coder:3b")
         if provider_name == "ollama"
         else "mock-v1"

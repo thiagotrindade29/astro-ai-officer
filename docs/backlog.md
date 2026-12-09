@@ -861,4 +861,29 @@ Critérios de aceite:
 
 Teste real: pendente (o `.env` ainda não tem `OPENAI_API_KEY`).
 
+### S7-06: Claude (API da Anthropic) como provedor
+Alternativa à OpenAI para as tarefas com projeto: contexto de 1 milhão de tokens (o projeto
+inteiro cabe) e custo por tarefa estimado em ~US$ 0,55 no Sonnet 5.5 e ~US$ 1,10 no Opus 5.5.
+
+Critérios de aceite:
+- `anthropic` vale em `AI_PROVIDER` e em `ASTRO_PROJECT_PROVIDER`. Exige `ANTHROPIC_API_KEY`
+  (sem ela: `PROVIDER_CREDENTIALS_MISSING`). Modelo: `ASTRO_PROJECT_MODEL` (tarefas com
+  projeto) ou `ANTHROPIC_MODEL` (padrão `claude-opus-5-5`); o modelo do Ollama da tarefa é
+  ignorado.
+- Chamada por streaming (`client.beta.messages.stream`), com as instruções do agente no
+  `system`, esforço `ANTHROPIC_EFFORT` (`high`) e `max_tokens` igual ao maior entre o da tarefa
+  e `ANTHROPIC_MAX_TOKENS` (16000), porque o raciocínio conta no limite. Timeout: o da tarefa
+  ou `ANTHROPIC_TIMEOUT` (600).
+- Só o texto da resposta volta (blocos de raciocínio ficam de fora). Recusa vira
+  `PROVIDER_REFUSAL`; timeout, conexão e erro da API viram as falhas de provedor existentes.
+- No Opus 5.5 e no Sonnet 5.5, `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`):
+  se o modelo recusar, o servidor tenta outro na mesma chamada. `ANTHROPIC_FALLBACKS=false`
+  desliga.
+- Tarefas com projeto no Claude ganham as checagens de qualidade e a correção por pytest,
+  como na OpenAI.
+
+Validado sem chave: o SDK (`anthropic` 2.19) monta a chamada sem erro de parâmetro. Teste real:
+pendente (o `.env` ainda não tem `ANTHROPIC_API_KEY`); a imagem do `astro-office` precisa de
+`docker compose build astro-office` para ter o pacote `anthropic`.
+
 ## Próximas (ideias)
